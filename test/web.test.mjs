@@ -13,7 +13,7 @@ test('public status and authenticated configuration with validation and conflict
     const path = join(directory, 'devices.json');
     const store = new DeviceConfigStore(path);
     store.load();
-    const server = await startWebServer(status, { port: 0, username: 'admin', password: 'secret', store });
+    const server = await startWebServer(status, { host: '127.0.0.1', port: 0, username: 'admin', password: 'secret', store });
     const origin = `http://127.0.0.1:${server.address().port}`;
     const auth = `Basic ${Buffer.from('admin:secret').toString('base64')}`;
     const get = (url, headers = {}) => fetch(origin + url, { headers });
@@ -51,7 +51,7 @@ test('public status and authenticated configuration with validation and conflict
 });
 
 test('editing is disabled without credentials and incomplete credentials are rejected', async () => {
-    const server = await startWebServer(status, { port: 0, username: '', password: '' });
+    const server = await startWebServer(status, { host: '127.0.0.1', port: 0, username: '', password: '' });
     try {
         const origin = `http://127.0.0.1:${server.address().port}`;
         assert.equal((await fetch(origin + '/api/status')).status, 200);
@@ -60,5 +60,24 @@ test('editing is disabled without credentials and incomplete credentials are rej
         await assert.rejects(startWebServer(status, { port: 0, username: 'admin', password: '' }), /Set both/);
     } finally {
         await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    }
+});
+
+test('web listener defaults to all IPv4 interfaces and accepts an explicit host', async () => {
+    const original = process.env.WEB_HOST;
+    delete process.env.WEB_HOST;
+    let server;
+    try {
+        server = await startWebServer(status, { port: 0, username: '', password: '' });
+        assert.equal(server.address().address, '0.0.0.0');
+        await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+        server = undefined;
+        process.env.WEB_HOST = '127.0.0.1';
+        server = await startWebServer(status, { port: 0, username: '', password: '' });
+        assert.equal(server.address().address, '127.0.0.1');
+    } finally {
+        if (server) await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+        if (original === undefined) delete process.env.WEB_HOST;
+        else process.env.WEB_HOST = original;
     }
 });

@@ -137,13 +137,14 @@ npm start
 
 ### Web interface
 
-Open `http://127.0.0.1:8080` on the bridge host. The overview is public; device
+Open `http://<bridge-host-ip>:8080` on your network, or `http://127.0.0.1:8080`
+on the bridge host. The overview is public; device
 editing requires both settings in `.env`:
 
 ```env
 WEB_USERNAME=your-username
 WEB_PASSWORD=your-strong-password
-# WEB_HOST=127.0.0.1
+# WEB_HOST=0.0.0.0
 # WEB_PORT=8080
 ```
 
@@ -153,8 +154,8 @@ The editor validates the JSON and rejects a save if
 the file changed since it was loaded; reload before retrying. Restart the bridge after
 saving (`docker compose restart bridge`) to apply device changes.
 
-The interface listens only on the host's loopback address by default. To access it from
-another device, set `WEB_HOST=0.0.0.0` and restrict access with a firewall. HTTP Basic
+The interface listens on all IPv4 interfaces by default; restrict access with a firewall.
+Set `WEB_HOST=127.0.0.1` to allow access only from the bridge host. HTTP Basic
 authentication does **not** encrypt credentials or configuration: use a trusted network
 and an HTTPS reverse proxy for remote access, and never expose the HTTP port directly to
 the internet. Anyone who can reach the interface can see bridge status. Docker environment
