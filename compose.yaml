@@ -1,0 +1,14 @@
+services:
+  bridge:
+    build: .
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      MQTT_BROKER_URL: ${MQTT_BROKER_URL:-mqtt://127.0.0.1}
+      MQTT_USERNAME: ${MQTT_USERNAME:-}
+      MQTT_PASSWORD: ${MQTT_PASSWORD:-}
+    volumes:
+      - matter-data:/home/node/.matter
+
+volumes:
+  matter-data:
