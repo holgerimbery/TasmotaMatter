@@ -9,9 +9,23 @@ import { BridgedDeviceBasicInformationServer } from '@matter/node/behaviors/brid
 import { TasmotaManager, TasmotaDevice } from './tasmota.js';
 import { TasmotaMqttClient } from './mqtt.js';
 
-export const BRIDGE_NAME = 'Tasmota Matter Bridge';
-export const BRIDGE_VENDOR = 'Antigravity';
-export const MATTER_PORT = 5540;
+export function bridgeOptions() {
+    return {
+        id: 'tasmota-bridge',
+        network: { port: 5540 },
+        productDescription: {
+            name: 'TasmotaMatter',
+            deviceType: 0x000e,
+        },
+        basicInformation: {
+            vendorName: 'Antigravity',
+            vendorId: 0xFFF1,
+            productName: 'TasmotaMatter',
+            productId: 0x8000,
+            serialNumber: '12345678',
+        },
+    };
+}
 
 export class TasmotaBridge {
     private server: ServerNode | undefined;
@@ -19,10 +33,11 @@ export class TasmotaBridge {
     private mqttClient: TasmotaMqttClient | undefined;
 
     get status() {
+        const options = bridgeOptions();
         return {
-            name: BRIDGE_NAME,
-            vendor: BRIDGE_VENDOR,
-            matterPort: MATTER_PORT,
+            name: options.productDescription.name,
+            vendor: options.basicInformation.vendorName,
+            matterPort: options.network.port,
             mqttConnected: this.mqttClient?.connected ?? false,
             uptimeSeconds: Math.floor(process.uptime()),
         };
@@ -35,23 +50,7 @@ export class TasmotaBridge {
         store.load();
 
         // Initialize Matter configuration
-        this.server = await ServerNode.create({
-            id: 'tasmota-bridge',
-            network: {
-                port: MATTER_PORT,
-            },
-            productDescription: {
-                name: BRIDGE_NAME,
-                deviceType: 0x000e, // Aggregator
-            },
-            basicInformation: {
-                vendorName: BRIDGE_VENDOR,
-                vendorId: 0xFFF1,
-                productName: 'Tasmota Bridge',
-                productId: 0x8000,
-                serialNumber: '12345678',
-            },
-        });
+        this.server = await ServerNode.create(bridgeOptions());
 
         this.aggregator = new Endpoint(AggregatorEndpoint, { id: 'tasmota-devices' });
         await this.server.add(this.aggregator);
@@ -143,6 +142,8 @@ export function createTasmotaEndpoint(device: TasmotaDevice) {
         id: type === 'light' ? device.config.id : `${device.config.id}-${type}`,
         bridgedDeviceBasicInformation: {
             nodeLabel: toNodeLabel(device.config.friendlyName),
+            vendorName: 'Tasmota',
+            serialNumber: device.config.id,
             reachable: true,
         },
     };

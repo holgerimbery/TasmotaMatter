@@ -163,6 +163,9 @@ The first relay of each discovered device is exposed (as a light by default, see
 are not yet exposed. Friendly names are advertised through
 Matter's Bridged Device Basic Information cluster (limited to 32 characters). Identify effects
 are not supported: the bridge will not switch an appliance on or off merely to identify it.
+The bridge is advertised as `TasmotaMatter`; bridged devices advertise `Tasmota` as their
+vendor and their Tasmota MAC address as their serial number. Controller apps may display
+different names or omit these details.
 If upgrading an already commissioned older version, the corrected aggregator topology may cause
 controllers to rediscover endpoints or require re-pairing.
 

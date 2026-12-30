@@ -15,7 +15,11 @@ test('bridged devices expose names and synchronize power in both directions', as
     const { ServerNode } = await import('@matter/node');
     const { AggregatorEndpoint } = await import('@matter/node/endpoints/aggregator');
     const { Endpoint } = await import('@matter/node');
-    const { TasmotaBridge } = await import('../dist/bridge.js');
+    const { TasmotaBridge, bridgeOptions } = await import('../dist/bridge.js');
+
+    const options = bridgeOptions();
+    assert.equal(options.productDescription.name, 'TasmotaMatter');
+    assert.equal(options.basicInformation.productName, 'TasmotaMatter');
 
     let node;
     try {
@@ -45,6 +49,8 @@ test('bridged devices expose names and synchronize power in both directions', as
         for (let i = 0; i < 50 && !endpoint.state.onOff.onOff; i++) await delay(10);
         assert.equal(endpoint.state.onOff.onOff, true);
         assert.equal(endpoint.state.bridgedDeviceBasicInformation.nodeLabel, 'Desk lamp');
+        assert.equal(endpoint.state.bridgedDeviceBasicInformation.vendorName, 'Tasmota');
+        assert.equal(endpoint.state.bridgedDeviceBasicInformation.serialNumber, 'test-device');
         device.emit('power', false);
         for (let i = 0; i < 50 && endpoint.state.onOff.onOff; i++) await delay(10);
         assert.equal(endpoint.state.onOff.onOff, false);
@@ -75,11 +81,14 @@ test('bridged devices expose names and synchronize power in both directions', as
         const outlet = fake('plug', 'outlet');
         await bridge.addDeviceToBridge(outlet);
         assert.equal(aggregator.parts.get('plug-outlet').type.deviceType, 0x10a);
+        assert.equal(aggregator.parts.get('plug-outlet').state.bridgedDeviceBasicInformation.serialNumber, 'plug');
 
         const dimmer = fake('dim', 'dimmer');
         await bridge.addDeviceToBridge(dimmer);
         const dimmable = aggregator.parts.get('dim-dimmer');
         assert.equal(dimmable.type.deviceType, 0x101);
+        assert.equal(dimmable.state.bridgedDeviceBasicInformation.vendorName, 'Tasmota');
+        assert.equal(dimmable.state.bridgedDeviceBasicInformation.serialNumber, 'dim');
         dimmer.emit('dimmer', 40);
         for (let i = 0; i < 50 && dimmable.state.levelControl.currentLevel !== 102; i++) await delay(10);
         assert.equal(dimmable.state.levelControl.currentLevel, 102);
