@@ -1,4 +1,5 @@
 
+import { EventEmitter } from 'events';
 import { Endpoint, ServerNode } from '@matter/node';
 import { OnOffLightDevice, OnOffLightRequirements } from '@matter/node/devices/on-off-light';
 import { DimmableLightDevice, DimmableLightRequirements } from '@matter/node/devices/dimmable-light';
@@ -25,6 +26,36 @@ export function bridgeOptions() {
             serialNumber: '12345678',
         },
     };
+}
+
+/**
+ * Resolves once the broker is connected and no discovery message has arrived for `quietMs`,
+ * or after `timeoutMs` so that an unreachable broker does not block startup.
+ */
+export function waitForDiscovery(mqtt: EventEmitter, quietMs = 3000, timeoutMs = 60000) {
+    return new Promise<void>(resolve => {
+        let quiet: NodeJS.Timeout | undefined;
+        const restart = () => {
+            clearTimeout(quiet);
+            quiet = setTimeout(done, quietMs);
+        };
+        const onMessage = (topic: string) => {
+            if (quiet && topic.startsWith('tasmota/discovery/')) restart();
+        };
+        const done = () => {
+            clearTimeout(quiet);
+            clearTimeout(limit);
+            mqtt.off('connected', restart);
+            mqtt.off('message', onMessage);
+            resolve();
+        };
+        const limit = setTimeout(() => {
+            console.warn('MQTT discovery did not complete in time; devices may appear late');
+            done();
+        }, timeoutMs);
+        mqtt.on('connected', restart);
+        mqtt.on('message', onMessage);
+    });
 }
 
 export class TasmotaBridge {
@@ -73,12 +104,18 @@ export class TasmotaBridge {
         const manager = new TasmotaManager(mqttClient, store);
         this.manager = manager;
 
+        const adding: Promise<void>[] = [];
         manager.on('device', (device: TasmotaDevice) => {
-            this.addDeviceToBridge(device).then(() => manager.setMatterState(device.config.id, 'exposed')).catch(err => {
+            adding.push(this.addDeviceToBridge(device).then(() => manager.setMatterState(device.config.id, 'exposed')).catch(err => {
                 manager.setMatterState(device.config.id, 'failed');
                 console.error(`Failed to add device ${device.config.id}:`, err);
-            });
+            }));
         });
+
+        // Controllers remove accessories that are missing once the bridge is online,
+        // so add the devices known to the broker before starting the Matter server.
+        await waitForDiscovery(mqttClient);
+        await Promise.all(adding);
 
         await this.server.start();
         console.log('Matter Bridge Server started');
