@@ -6,6 +6,24 @@ import { test } from 'node:test';
 import { EventEmitter } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
 
+test('startup waits until discovery is quiet, but not forever without a broker', async () => {
+    const { waitForDiscovery } = await import('../dist/bridge.js');
+    const mqtt = new EventEmitter();
+    let ready = false;
+    const waiting = waitForDiscovery(mqtt, 50, 5000).then(() => { ready = true; });
+    await delay(80);
+    assert.equal(ready, false, 'must not finish before the broker is connected');
+    mqtt.emit('connected');
+    await delay(30);
+    mqtt.emit('message', 'tasmota/discovery/AABB/config', '{}');
+    await delay(30);
+    assert.equal(ready, false, 'a discovery message restarts the quiet period');
+    await waiting;
+    assert.equal(mqtt.listenerCount('message'), 0);
+
+    await waitForDiscovery(new EventEmitter(), 10, 20);
+});
+
 test('bridged devices expose names and synchronize power in both directions', async () => {
     const storagePath = await mkdtemp(join(tmpdir(), 'tasmota-matter-test-'));
     const { config } = await import('@matter/nodejs/config');

@@ -303,6 +303,10 @@ features available in this preview or a committed release schedule.
 3. Choose **Add Accessory** (or the equivalent option) and scan the QR code.
 4. Once commissioned, the supported Tasmota devices become available as bridged Matter accessories.
 
+On restart, the bridge first loads the retained Tasmota discovery messages from the MQTT broker
+and only then goes online, so controllers do not see it without its devices. This takes a few
+seconds. If the broker cannot be reached within 60 seconds, the bridge starts anyway.
+
 ### Versioning
 
 The application version is defined in `package.json` and shown on the signed-in
