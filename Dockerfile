@@ -12,7 +12,7 @@ WORKDIR /app
 COPY --from=build --chown=node:node /app/package.json /app/package-lock.json ./
 COPY --from=build --chown=node:node /app/node_modules ./node_modules
 COPY --from=build --chown=node:node /app/dist ./dist
-RUN mkdir -p /home/node/.matter && chown node:node /home/node/.matter
+RUN mkdir -p /home/node/.matter /app/config && chown node:node /home/node/.matter /app/config
 USER node
 VOLUME ["/home/node/.matter"]
 CMD ["node", "dist/main.js"]

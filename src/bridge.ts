@@ -1,6 +1,9 @@
 
 import { Endpoint, ServerNode } from '@matter/node';
 import { OnOffLightDevice, OnOffLightRequirements } from '@matter/node/devices/on-off-light';
+import { DimmableLightDevice, DimmableLightRequirements } from '@matter/node/devices/dimmable-light';
+import { OnOffPlugInUnitDevice } from '@matter/node/devices/on-off-plug-in-unit';
+import { DeviceConfigStore } from './config.js';
 import { AggregatorEndpoint } from '@matter/node/endpoints/aggregator';
 import { BridgedDeviceBasicInformationServer } from '@matter/node/behaviors/bridged-device-basic-information';
 import { TasmotaManager, TasmotaDevice } from './tasmota.js';
@@ -13,6 +16,9 @@ export class TasmotaBridge {
     constructor() { }
 
     async start() {
+        const store = new DeviceConfigStore();
+        store.load();
+
         // Initialize Matter configuration
         this.server = await ServerNode.create({
             id: 'tasmota-bridge',
@@ -36,7 +42,7 @@ export class TasmotaBridge {
         await this.server.add(this.aggregator);
 
         const mqttClient = new TasmotaMqttClient();
-        const manager = new TasmotaManager(mqttClient);
+        const manager = new TasmotaManager(mqttClient, store);
 
         manager.on('device', (device: TasmotaDevice) => {
             this.addDeviceToBridge(device).catch(err => {
@@ -55,14 +61,32 @@ export class TasmotaBridge {
 
         const endpoint = createTasmotaEndpoint(tasmotaDevice);
         await this.aggregator.add(endpoint);
-        let pending = Promise.resolve();
-        const update = (onOff: boolean) => {
-            pending = pending.then(() => endpoint.set({ onOff: { onOff } })).catch(error => {
+        let pending: Promise<unknown> = Promise.resolve();
+        const enqueue = (change: () => unknown) => {
+            pending = pending.then(change).catch(error => {
                 console.error(`Failed to update Matter state for ${tasmotaDevice.config.id}:`, error);
             });
         };
+        // A label persisted by an earlier run would otherwise win over a renamed device.
+        enqueue(() => endpoint.set({
+            bridgedDeviceBasicInformation: { nodeLabel: toNodeLabel(tasmotaDevice.config.friendlyName) },
+        }));
+
+        const update = (onOff: boolean) => enqueue(() => endpoint.set({ onOff: { onOff } }));
         tasmotaDevice.on('power', update);
         if (tasmotaDevice.onOff !== undefined) update(tasmotaDevice.onOff);
+
+        if (tasmotaDevice.config.type === 'dimmer') {
+            const dimmable = endpoint as unknown as Endpoint<typeof DimmableLightDevice>;
+            const updateLevel = (percent: number) => enqueue(() => {
+                const level = dimmable.state.levelControl.currentLevel;
+                // Keep the controller's exact level if it already matches, and ignore 0 (off).
+                if (percent === 0 || (level !== null && toPercent(level) === percent)) return;
+                return dimmable.set({ levelControl: { currentLevel: toLevel(percent) } });
+            });
+            tasmotaDevice.on('dimmer', updateLevel);
+            if (tasmotaDevice.dimmer !== undefined) updateLevel(tasmotaDevice.dimmer);
+        }
     }
 }
 
@@ -85,11 +109,48 @@ export function createTasmotaEndpoint(device: TasmotaDevice) {
         }
     }
 
-    return new Endpoint(OnOffLightDevice.with(TasmotaOnOffServer, TasmotaIdentifyServer, BridgedDeviceBasicInformationServer), {
-        id: device.config.id,
+    class TasmotaLevelControlServer extends DimmableLightRequirements.LevelControlServer {
+        override setLevel(...[level, withOnOff, options]: Parameters<
+            InstanceType<typeof DimmableLightRequirements.LevelControlServer>['setLevel']
+        >) {
+            // Tasmota's Dimmer command also switches the light on, so only send it if the light should be on.
+            const turnsOff = withOnOff && level <= this.minLevel;
+            const on = this.endpoint.stateOf(TasmotaOnOffServer).onOff;
+            if (!turnsOff && (withOnOff || on)) device.setDimmer(toPercent(level));
+            return super.setLevel(level, withOnOff, options);
+        }
+    }
+
+    const type = device.config.type ?? 'light';
+    // A changed type gets a new endpoint so that controllers rediscover the accessory.
+    const options = {
+        id: type === 'light' ? device.config.id : `${device.config.id}-${type}`,
         bridgedDeviceBasicInformation: {
-            nodeLabel: device.config.friendlyName.slice(0, 32).replace(/[\uD800-\uDBFF]$/, ''),
+            nodeLabel: toNodeLabel(device.config.friendlyName),
             reachable: true,
         },
-    });
+    };
+    const behaviors = [TasmotaOnOffServer, TasmotaIdentifyServer, BridgedDeviceBasicInformationServer] as const;
+
+    if (type === 'dimmer') {
+        return new Endpoint(DimmableLightDevice.with(...behaviors, TasmotaLevelControlServer), {
+            ...options,
+            levelControl: { currentLevel: 254, onLevel: null },
+        });
+    }
+    if (type === 'outlet') return new Endpoint(OnOffPlugInUnitDevice.with(...behaviors), options);
+    return new Endpoint(OnOffLightDevice.with(...behaviors), options);
+}
+
+function toNodeLabel(name: string) {
+    return name.slice(0, 32).replace(/[\uD800-\uDBFF]$/, '');
+}
+
+/** Matter levels are 1-254, Tasmota dimmer values are percentages. */
+function toPercent(level: number) {
+    return Math.max(1, Math.round(level * 100 / 254));
+}
+
+function toLevel(percent: number) {
+    return Math.max(1, Math.round(percent * 254 / 100));
 }

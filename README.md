@@ -4,7 +4,7 @@ A Node.js bridge that exposes Tasmota devices (via MQTT) to the Matter ecosystem
 
 ## Features
 - **Auto-Discovery**: Automatically detects Tasmota devices using Native Discovery (`SetOption19 0`).
-- **Matter Support**: Exposes devices as standard Matter On/Off Lights.
+- **Matter Support**: Exposes devices as Matter lights, dimmable lights or outlets.
 - **Local Control**: Runs entirely locally using MQTT.
 - **State Synchronization**: Tracks the first Tasmota power channel from MQTT status and telemetry.
 
@@ -50,6 +50,7 @@ docker build -t tasmota-matter-bridge .
 docker run -d --name tasmota-matter-bridge \
   --network host --restart unless-stopped \
   -v tasmota-matter-data:/home/node/.matter \
+  -v "$PWD/config:/app/config" \
   -e MQTT_BROKER_URL=mqtt://192.168.1.10 \
   -e MQTT_USERNAME -e MQTT_PASSWORD \
   tasmota-matter-bridge
@@ -102,25 +103,57 @@ npm start
 1.  When started, the application will display a **QR Code** and a textual pairing code in the terminal.
 2.  Open your Matter controller app (e.g., Apple Home on iOS).
 3.  Select "Add Accessory" and scan the QR code.
-4.  Your Tasmota devices should appear as lights!
+4.  Your Tasmota devices should appear with their configured types!
 
-The first relay of each discovered device is exposed as an on/off light; other relay channels,
-dimmers and energy measurements are not yet exposed. Friendly names are advertised through
+The first relay of each discovered device is exposed (as a light by default, see
+[Device configuration](#device-configuration)); other relay channels and energy measurements
+are not yet exposed. Friendly names are advertised through
 Matter's Bridged Device Basic Information cluster (limited to 32 characters). Identify effects
 are not supported: the bridge will not switch an appliance on or off merely to identify it.
 If upgrading an already commissioned older version, the corrected aggregator topology may cause
 controllers to rediscover endpoints or require re-pairing.
 
-### Future light/outlet selection
+## Device configuration
 
-Automatic selection is not implemented yet: every device is currently presented as a light.
-Tasmota's native discovery `rl` array distinguishes light channels (`2`) from simple relays
-(`1`), but a relay can power either a lamp or an outlet, so it cannot reliably identify the
-connected appliance. A future implementation could use these fields and allow an override.
+Change an accessory's name or type, or hide it, in `config/devices.json` (override the path
+with the `DEVICES_FILE` environment variable). The file is created on first start and every
+newly discovered device is **added automatically**. Existing entries are **never changed** by
+the bridge, so your edits and exclusions are kept.
+
+Sample (also in [`devices.example.json`](devices.example.json)); keys are the device MAC
+addresses:
+
+```json
+{
+  "devices": {
+    "AABBCCDDEEFF": { "name": "Kitchen lamp", "type": "dimmer", "exclude": false },
+    "112233445566": { "name": "Desk outlet", "type": "outlet", "exclude": false },
+    "778899AABBCC": { "name": "Garage relay", "type": "light", "exclude": true }
+  }
+}
+```
+
+| Property  | Values                               | Default      |
+|-----------|--------------------------------------|--------------|
+| `name`    | Accessory name (first 32 characters) | Tasmota name |
+| `type`    | `light`, `dimmer`, `outlet`          | `light`      |
+| `exclude` | `true` hides the device from Matter  | `false`      |
+
+Restart after editing (`docker compose restart bridge`, or restart `npm start`). An invalid
+file stops the bridge with an error in the logs. Use `dimmer` only for devices that support
+Tasmota's `Dimmer` command. Changing the type creates a new accessory in your controller, so
+you may need to reassign rooms and automations; a name set in the controller app may take
+precedence over `name`.
+
+With Docker, the container runs as user ID 1000, which needs write access to the `config`
+directory (`sudo chown -R 1000:1000 config` if your user has a different ID).
 
 ## Changelog
 
 Changes in this fork:
+
+- Added `config/devices.json` to rename, exclude and set the type (light, dimmer, outlet) of
+  devices; new devices are appended automatically.
 
 - Fixed Matter's Node.js platform initialization and added command-forwarding tests.
 - Filtered native MQTT discovery to configuration messages and validate their contents.
