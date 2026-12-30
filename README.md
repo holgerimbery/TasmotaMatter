@@ -160,6 +160,19 @@ docker logs -f tasmotamatter
 
 Create `.env` as described above and set the broker address and web credentials there. MQTT credentials are optional. Docker environment variables can be inspected by users with access to the Docker daemon. Preserve the named volume when replacing or updating the container. The `docker run` and Compose examples use the same volume; stop one before running the other, since they share the container name, volume, and Matter host port. If you previously used `tasmota-matter-data`, migrate it using the procedure above and set `OLD_VOLUME=tasmota-matter-data`.
 
+### Publishing to Docker Hub
+
+The GitHub Actions publishing workflow builds `holgerimbery/tasmotamatter` for
+`linux/amd64` and `linux/arm64`. Before running it, create a Docker Hub access
+token with push access and add it as the repository Actions secret
+`DOCKERHUB_TOKEN`. Never commit the token.
+
+Publishing a GitHub release pushes its tag to Docker Hub; stable releases also
+update `latest`. Pre-releases do not update `latest`. The workflow can also be
+started manually from `main`, which updates `latest`. The image is available
+only after a successful publishing run. Docker selects the appropriate
+architecture automatically when pulling it.
+
 ## Node.js installation
 
 If you prefer to run the bridge without Docker:
