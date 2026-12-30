@@ -9,6 +9,10 @@ The project was inspired by [benfollis/tasmota_to_matter](https://github.com/ben
 TasmotaMatter works with [Tasmota](https://tasmota.github.io/docs/), created by
 [Theo Arends](https://github.com/arendst) and contributors.
 
+Visit the [TasmotaMatter website](https://holgerimbery.github.io/TasmotaMatter/) for an
+overview, or jump to [Docker setup](#docker-linux), [configuration](#configuration),
+[the web interface](#web-interface), or [device configuration](#device-configuration).
+
 ## License
 
 This program is licensed under [GPL-3.0-only](LICENSE). The original
@@ -41,6 +45,11 @@ Matter relies on mDNS discovery and IPv6 connectivity. For this reason, the cont
 
 Docker Desktop on Windows or macOS does not offer equivalent LAN multicast behavior through host networking. On those systems, use a Linux host for Docker deployment or run the Node.js application directly.
 
+**Upgrading an existing installation?** Before running the new Compose configuration,
+follow [Migrating an existing Matter volume](#migrating-an-existing-matter-volume).
+The new volume name is different, and starting without migrating it would make the bridge
+appear unpaired.
+
 1. Copy the repository and create a `.env` file from the example if you do not already have one:
    ```bash
    cp -n .env.example .env
@@ -57,8 +66,11 @@ Docker Desktop on Windows or macOS does not offer equivalent LAN multicast behav
 2. Start the bridge and view the pairing code:
    ```bash
    docker compose up -d --build
-   docker compose logs -f bridge
+   docker compose logs -f tasmotamatter
    ```
+   The Compose service, image, container, and Matter data volume are all named
+   `tasmotamatter`. The fixed container name allows one instance per Docker host.
+   If a different container already uses that name, resolve the conflict before starting.
 3. Stop the bridge with `docker compose down`. Read **Updating and persistent data** before updating the deployment or deleting stored data.
 
 The host must allow UDP 5353 (mDNS) and UDP 5540 (Matter). Check the firewall and make sure no other Matter service is competing for the same port.
@@ -67,40 +79,86 @@ The host must allow UDP 5353 (mDNS) and UDP 5540 (Matter). Check the firewall an
 
 From the repository directory, check the active branch and any local changes before pulling the latest version and rebuilding:
 
+**Before the first update to the `tasmotamatter` volume**, pull the changes without
+starting Compose and complete the migration below. The command below is for later updates.
+
 ```bash
 cd ~/tasmota_to_matter
 git status
 git pull --ff-only && docker compose up -d --build
-docker compose logs -f bridge
+docker compose logs -f tasmotamatter
 ```
 
-`git pull` updates the current branch from its configured upstream. If it fails, resolve local changes or branch divergence before rebuilding. Docker Compose recreates the container when necessary, so there is no need to stop it first.
+`git pull` updates the current branch from its configured upstream. If it fails, resolve local changes or branch divergence before rebuilding. Docker Compose recreates the container when necessary. If this is your first update from the old `bridge` service and `matter-data` volume, use the migration procedure below before starting the new service.
 
 Two locations hold data that should survive updates:
 
-- **Matter commissioning and endpoint data:** Stored in the `matter-data` named Docker volume.
+- **Matter commissioning and endpoint data:** Stored in the `tasmotamatter` named Docker volume.
 - **Device configuration:** Stored in `config/devices.json` in the host's `config` directory.
 
-Both persist across normal rebuilds, restarts, and `docker compose down`. Keep the same Compose project name so the deployment continues to use the existing volume; otherwise, the bridge may appear to have lost its pairing. Because `config/devices.json` is ignored by Git, back it up separately.
+Both persist across normal rebuilds, restarts, and `docker compose down`. The volume has
+a fixed name independent of the Compose project name. Because `config/devices.json` is
+ignored by Git, back it up separately.
 
 **Do not use `docker compose down -v` unless you deliberately want to remove the Matter volume and reset pairing.** Deleting the host `config` directory also removes the device configuration file. Back up both locations separately and protect the backups: Matter storage contains sensitive commissioning information.
 
+### Migrating an existing Matter volume
+
+The old Compose service was named `bridge` and used a project-prefixed volume ending in
+`_matter-data` (for example, `tasmotamatter_matter-data`). The new service uses the
+volume `tasmotamatter`. **Do not start the new service before copying your old volume.**
+The host `config` directory is unchanged.
+
+1. Back up the existing Matter volume and `config/devices.json`. Identify the old container
+   and volume with `docker ps -a` and `docker volume ls`. If more than one exists, verify
+   which one belongs to your installation before proceeding.
+2. Stop the old container, replacing the example name if yours differs:
+   ```bash
+   docker stop tasmotamatter-bridge-1
+   ```
+   If a stopped container already has the name `tasmotamatter`, rename it before creating
+   the new one, for example `docker rename tasmotamatter tasmotamatter-old`.
+3. If `docker volume inspect tasmotamatter` succeeds, **stop here**: the target already
+   exists and may contain data. Inspect and back it up before deciding how to proceed.
+4. From the repository directory, set `OLD_VOLUME` to the verified old volume name.
+   The following commands refuse to copy if the target already exists, verify the old
+   volume, create the new container without starting it, then copy the data:
+   ```bash
+   OLD_VOLUME=tasmotamatter_matter-data
+   if docker volume inspect tasmotamatter >/dev/null 2>&1; then
+     echo "Target volume already exists; inspect it before proceeding."
+   else
+     docker volume inspect "$OLD_VOLUME" >/dev/null &&
+       docker compose build tasmotamatter &&
+       docker compose create tasmotamatter &&
+       docker run --rm --user 0 --entrypoint /bin/sh \
+         --mount "type=volume,source=$OLD_VOLUME,target=/old,readonly" \
+         --mount type=volume,source=tasmotamatter,target=/new \
+         tasmotamatter -c 'cp -a /old/. /new/'
+   fi
+   ```
+   Use the actual old volume name from step 1. Stop if any command fails; do not start
+   the new bridge with an incomplete copy.
+5. Start with `docker compose up -d` and verify the existing pairing and device settings.
+   Keep the old stopped container, volume, and backups until you have confirmed everything
+   works. Compose may report the stopped old `bridge` container as an orphan.
+
 ### Run the image without Compose
 
-You can also build and run the container directly on Linux, using Docker's `-e` options to pass environment variables:
+You can also build and run the container directly on Linux, using the same `.env` file:
 
 ```bash
-docker build -t tasmota-matter-bridge .
-docker run -d --name tasmota-matter-bridge \
+docker build -t tasmotamatter .
+docker run -d --name tasmotamatter \
   --network host --restart unless-stopped \
-  -v tasmota-matter-data:/home/node/.matter \
+  -v tasmotamatter:/home/node/.matter \
   -v "$PWD/config:/app/config" \
   --env-file .env \
-  tasmota-matter-bridge
-docker logs -f tasmota-matter-bridge
+  tasmotamatter
+docker logs -f tasmotamatter
 ```
 
-Create `.env` as described above and set the broker address and web credentials there. MQTT credentials are optional. Docker environment variables can be inspected by users with access to the Docker daemon. Preserve the named volume when replacing or updating the container.
+Create `.env` as described above and set the broker address and web credentials there. MQTT credentials are optional. Docker environment variables can be inspected by users with access to the Docker daemon. Preserve the named volume when replacing or updating the container. The `docker run` and Compose examples use the same volume; stop one before running the other, since they share the container name, volume, and Matter host port. If you previously used `tasmota-matter-data`, migrate it using the procedure above and set `OLD_VOLUME=tasmota-matter-data`.
 
 ## Node.js installation
 
@@ -115,25 +173,26 @@ If you prefer to run the bridge without Docker:
 
 ## Configuration
 
-1. **Environment variables:**
-   Create a `.env` file in the repository root, using `.env.example` as a starting point. Set the web credentials to enable device editing:
-    ```env
-    # Default: mqtt://localhost
-    MQTT_BROKER_URL=mqtt://192.168.1.10
-    
-    # Optional credentials
-    # MQTT_USERNAME=user
-    # MQTT_PASSWORD=pass
+Create a `.env` file in the repository root using `.env.example` as a starting point.
+Docker Compose and direct Node.js startup both read these settings:
 
-    WEB_USERNAME=your-username
-    WEB_PASSWORD=your-strong-password
-    ```
+| Variable | Purpose | Default |
+| --- | --- | --- |
+| `MQTT_BROKER_URL` | MQTT broker address | `mqtt://127.0.0.1` in Compose; `mqtt://localhost` for Node.js |
+| `MQTT_USERNAME`, `MQTT_PASSWORD` | Optional MQTT credentials | Empty |
+| `WEB_USERNAME`, `WEB_PASSWORD` | Credentials for device editing and the pairing code | Empty; sign-in disabled |
+| `WEB_HOST` | Web interface bind address | `0.0.0.0` |
+| `WEB_PORT` | Web interface port | `8080` |
+| `WEB_SECURE_COOKIE` | Set to `true` when the interface is accessed exclusively through HTTPS | `false` |
 
-2. **Tasmota configuration:**
-   Enable native discovery on each Tasmota device by running the following command in its console:
-    ```
-    SetOption19 0
-    ```
+Set both web credentials to enable sign-in; setting only one prevents startup. After changing
+`.env`, recreate the container with `docker compose up -d`, or restart Node.js.
+
+On each Tasmota device, enable native discovery in its console:
+
+```text
+SetOption19 0
+```
 
 Make sure the bridge and Tasmota devices connect to the same MQTT broker.
 
@@ -162,7 +221,7 @@ Recreate the container (`docker compose up -d`) after changing `.env`. Editing i
 disabled when both credentials are empty; setting only one prevents startup.
 The editor validates the JSON and rejects a save if
 the file changed since it was loaded; reload before retrying. Restart the bridge after
-saving (`docker compose restart bridge`) to apply device changes.
+saving (`docker compose restart tasmotamatter`) to apply device changes.
 
 The interface listens on all IPv4 interfaces by default; restrict access with a firewall.
 Set `WEB_HOST=127.0.0.1` to allow access only from the bridge host. HTTP
@@ -198,7 +257,10 @@ A few Matter-specific details are worth knowing:
 
 ## Device configuration
 
-You can customize accessories in `config/devices.json`. Set the `DEVICES_FILE` environment variable if you want to use a different path.
+You can customize accessories in `config/devices.json`, either directly or through the
+authenticated web interface. For direct Node.js startup, set the `DEVICES_FILE` environment
+variable to use a different path. In the supplied Compose configuration, the file is mounted
+from the host's `config` directory.
 
 The bridge creates the file on first startup and **automatically adds newly discovered devices**. It does **not overwrite existing entries**, so custom names, device types, and exclusions remain in place.
 
@@ -220,7 +282,7 @@ The following example is also available in `devices.example.json`. Each device i
 | `type` | `light`, `dimmer`, `outlet` | `light` |
 | `exclude` | `true` hides the device from Matter | `false` |
 
-Restart the bridge after making changes (`docker compose restart bridge`, or restart `npm start`). If the JSON file is invalid, the bridge stops and reports the error in its logs.
+Restart the bridge after making changes (`docker compose restart tasmotamatter`, or restart `npm start`). If the JSON file is invalid, the bridge stops and reports the error in its logs.
 
 Use `dimmer` only with devices that support Tasmota's `Dimmer` command. Changing an accessory's type creates a new accessory in the Matter controller, so room assignments or automations may need to be updated. Names assigned directly in a controller app may take precedence over the configured `name`.
 

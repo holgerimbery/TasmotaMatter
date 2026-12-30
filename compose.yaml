@@ -1,6 +1,8 @@
 services:
-  bridge:
+  tasmotamatter:
     build: .
+    image: tasmotamatter
+    container_name: tasmotamatter
     network_mode: host
     restart: unless-stopped
     environment:
@@ -13,8 +15,9 @@ services:
       WEB_PASSWORD: ${WEB_PASSWORD:-}
       WEB_SECURE_COOKIE: ${WEB_SECURE_COOKIE:-false}
     volumes:
-      - matter-data:/home/node/.matter
+      - tasmotamatter:/home/node/.matter
       - ./config:/app/config
 
 volumes:
-  matter-data:
+  tasmotamatter:
+    name: tasmotamatter
