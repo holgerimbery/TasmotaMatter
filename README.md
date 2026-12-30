@@ -2,6 +2,11 @@
 
 **Bring your Tasmota ESP8266 devices into Matter without giving up local control.**
 
+![Mainscreen](main.png)
+![config part 1](config1.png)
+![config part 2(config2.png)
+
+
 TasmotaMatter is a Node.js bridge that connects MQTT-enabled Tasmota devices to the Matter ecosystem. It makes supported devices available to Apple Home, Google Home, Alexa, and other Matter-compatible controllers, while keeping communication on your local network.
 
 The project was inspired by [benfollis/tasmota_to_matter](https://github.com/benfollis/tasmota_to_matter), but has since been extended with device-level configuration, improved MQTT discovery and state handling, Matter bridge refinements, tests, and a Docker deployment option with persistent storage. These additions are described below.
