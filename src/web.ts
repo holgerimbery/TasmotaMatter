@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs';
 import { createServer, IncomingMessage, ServerResponse } from 'node:http';
 import QRCode from 'qrcode';
 import { DeviceConfigStore } from './config.js';
+import { AdminInventory, normalizeMac } from './admin.js';
+import { DiscoveryRecord } from './tasmota.js';
 
 interface BridgeStatus {
     name: string;
@@ -21,6 +23,9 @@ interface WebOptions {
     pairingCode?: () => string | undefined;
     qrPairingCode?: () => string | undefined;
     secureCookie?: boolean;
+    adminPreview?: boolean;
+    discoveries?: () => DiscoveryRecord[];
+    adminInventory?: AdminInventory;
 }
 
 const assets = new Map([
@@ -81,6 +86,8 @@ export async function startWebServer(status: () => BridgeStatus, options: WebOpt
     const username = options.username ?? process.env.WEB_USERNAME ?? '';
     const password = options.password ?? process.env.WEB_PASSWORD ?? '';
     const secureCookie = options.secureCookie ?? (process.env.WEB_SECURE_COOKIE === 'true');
+    const adminPreview = options.adminPreview ?? (process.env.WEB_ADMIN_PREVIEW === 'true');
+    const inventory = options.adminInventory ?? new AdminInventory();
     if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('Invalid WEB_PORT');
     if (!!username !== !!password || username.includes(':')) {
         throw new Error('Set both WEB_USERNAME and WEB_PASSWORD; username must not contain a colon');
@@ -101,7 +108,12 @@ export async function startWebServer(status: () => BridgeStatus, options: WebOpt
         const expires = sessions.get(token);
         const authenticated = expires !== undefined && expires > Date.now();
         if (expires !== undefined && !authenticated) sessions.delete(token);
-        const protectedPath = path === '/editor' || path === '/api/devices' || path === '/api/pairing' || path === '/api/pairing/qr' ||
+        const adminPath = path === '/admin-preview' || path === '/admin-preview.js' || path?.startsWith('/api/admin/');
+        if (adminPath && !adminPreview) {
+            respond(res, 404, 'Not found');
+            return;
+        }
+        const protectedPath = adminPath || path === '/editor' || path === '/api/devices' || path === '/api/pairing' || path === '/api/pairing/qr' ||
             path === '/api/logout';
         if (protectedPath) {
             if (!username || !password) {
@@ -109,7 +121,7 @@ export async function startWebServer(status: () => BridgeStatus, options: WebOpt
                 return;
             }
             if (!authenticated) {
-                if (path === '/editor' && req.method === 'GET') {
+                if ((path === '/editor' || path === '/admin-preview') && req.method === 'GET') {
                     res.writeHead(303, { Location: '/login' });
                     res.end();
                     return;
@@ -181,6 +193,56 @@ export async function startWebServer(status: () => BridgeStatus, options: WebOpt
                 const image = await QRCode.toBuffer(code, { type: 'png', margin: 4, scale: 8 });
                 res.writeHead(200, { 'Content-Type': 'image/png' });
                 res.end(image);
+            } else if (path === '/api/admin/inventory' && req.method === 'GET') {
+                respond(res, 200, JSON.stringify({
+                    lan: inventory.list, discoveries: options.discoveries?.() ?? [],
+                    mqttConnected: status().mqttConnected,
+                }), 'application/json; charset=utf-8');
+            } else if (path === '/api/admin/scan' && req.method === 'POST') {
+                if (!sameOrigin(req) || req.headers['content-type'] !== 'application/json') {
+                    respond(res, 403, 'A same-origin JSON request is required');
+                    return;
+                }
+                const text = await readBody(req);
+                let input: unknown;
+                try { input = JSON.parse(text ?? ''); } catch { respond(res, 400, 'Invalid scan request'); return; }
+                if (!input || typeof input !== 'object' || !('cidr' in input) || typeof input.cidr !== 'string') {
+                    respond(res, 400, 'A subnet is required'); return;
+                }
+                const controller = new AbortController();
+                res.on('close', () => { if (!res.writableEnded) controller.abort(); });
+                try {
+                    const result = await inventory.scan(input.cidr, controller.signal);
+                    respond(res, 200, JSON.stringify(result), 'application/json; charset=utf-8');
+                } catch (error) {
+                    if (!controller.signal.aborted) respond(res, 400, (error as Error).message);
+                }
+            } else if (path === '/api/admin/rename' && req.method === 'POST') {
+                if (!sameOrigin(req) || req.headers['content-type'] !== 'application/json') {
+                    respond(res, 403, 'A same-origin JSON request is required'); return;
+                }
+                const text = await readBody(req);
+                let input: unknown;
+                try { input = JSON.parse(text ?? ''); } catch { respond(res, 400, 'Invalid rename request'); return; }
+                if (!input || typeof input !== 'object' || !('id' in input) || !('name' in input) ||
+                    !('confirmed' in input) || !('expectedName' in input) || typeof input.expectedName !== 'string' ||
+                    !input.expectedName || input.expectedName.length > 256 ||
+                    input.confirmed !== true || typeof input.id !== 'string' ||
+                    !normalizeMac(input.id) || typeof input.name !== 'string' || !input.name.trim() ||
+                    input.name !== input.name.trim() || Buffer.byteLength(input.name, 'utf8') > 32 ||
+                    /[;\x00-\x1f\x7f]/.test(input.name)) {
+                    respond(res, 400, 'Provide a confirmed name of at most 32 UTF-8 bytes without control characters or semicolons.'); return;
+                }
+                const current = readFileSync(store.path, 'utf8');
+                if (!req.headers['if-match'] || req.headers['if-match'] !== etag(current)) {
+                    respond(res, 409, 'Configuration changed since loading. Reload before saving.'); return;
+                }
+                try {
+                    await inventory.rename(normalizeMac(input.id)!, input.name, input.expectedName);
+                    respond(res, 200, 'Device confirmed its new name');
+                } catch (error) {
+                    respond(res, 502, `Name change was not confirmed: ${(error as Error).message}`);
+                }
             } else if (path === '/api/status' && req.method === 'GET') {
                 respond(res, 200, JSON.stringify(status()), 'application/json; charset=utf-8');
             } else if (path === '/api/devices' && req.method === 'GET') {
@@ -214,6 +276,10 @@ export async function startWebServer(status: () => BridgeStatus, options: WebOpt
                 const saved = readFileSync(store.path, 'utf8');
                 res.setHeader('ETag', etag(saved));
                 respond(res, 200, saved, 'application/json; charset=utf-8');
+            } else if (req.method === 'GET' && (path === '/admin-preview' || path === '/admin-preview.js')) {
+                const file = path === '/admin-preview' ? 'admin-preview.html' : 'admin-preview.js';
+                const type = path === '/admin-preview' ? 'text/html; charset=utf-8' : 'text/javascript; charset=utf-8';
+                respond(res, 200, readFileSync(new URL(`../web/${file}`, import.meta.url), 'utf8'), type);
             } else if (req.method === 'GET' && path && assets.has(path)) {
                 const [file, type] = assets.get(path)!;
                 const contents = readFileSync(new URL(`../web/${file}`, import.meta.url), 'utf8');

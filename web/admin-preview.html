@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Device admin preview · TasmotaMatter</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/admin-preview.js" defer></script>
+</head>
+<body>
+  <div class="shell">
+    <header><a class="brand" href="/">Tasmota<span class="accent">Matter</span></a><span class="badge">Private test</span></header>
+    <main>
+      <h1>Device admin <span class="accent">preview</span></h1>
+      <p class="lead">Changes affect real devices. Nothing is restarted automatically.</p>
+      <section class="panel">
+        <h2>Find devices</h2>
+        <p>Scan a private IPv4 subnet, for example <code>192.168.1.0/24</code>. Devices must already be on the network and have an accessible Tasmota web interface.</p>
+        <form id="scan-form">
+          <label for="subnet">Subnet (CIDR)</label>
+          <input id="subnet" placeholder="192.168.1.0/24" required>
+          <button class="button" type="submit">Find devices</button>
+          <button class="secondary" type="button" id="cancel-scan" hidden>Cancel scan</button>
+        </form>
+        <p id="scan-message" class="message" role="status"></p>
+      </section>
+      <section class="panel">
+        <div class="panel-heading"><div><h2>Devices</h2><p>MQTT discovery does not prove a device is currently connected. Matter indicates bridge exposure, not controller synchronization.</p></div><button id="refresh" class="secondary" type="button">Refresh</button></div>
+        <label for="search">Search devices</label>
+        <input id="search" type="search" placeholder="Name, IP or MAC">
+        <div class="admin-table-wrap">
+          <table class="admin-table">
+            <thead><tr><th>Name</th><th>IP</th><th>MQTT</th><th>Matter</th><th>Tasmota</th><th>Website</th><th></th></tr></thead>
+            <tbody id="devices"></tbody>
+          </table>
+        </div>
+        <p id="list-message" class="message" role="status"></p>
+      </section>
+      <section class="panel" id="edit-panel" hidden>
+        <h2>Edit device</h2>
+        <p id="edit-details"></p>
+        <form id="edit-form">
+          <label for="device-name">Device and Matter name (maximum 32 UTF-8 bytes)</label>
+          <input id="device-name" required>
+          <label for="device-type">Matter type</label>
+          <select id="device-type"><option value="light">Light</option><option value="dimmer">Dimmer</option><option value="outlet">Outlet</option></select>
+          <label><input id="device-included" type="checkbox"> Include in Matter</label>
+          <p>Changing type can replace the accessory and affect controller rooms and automations. Controller-assigned names may take precedence.</p>
+          <button class="button" type="submit">Preview changes</button>
+          <button id="cancel-edit" class="secondary" type="button">Cancel</button>
+        </form>
+        <div id="confirmation" hidden>
+          <h3>Confirm changes</h3>
+          <pre id="preview"></pre>
+          <button id="confirm" class="button" type="button">Apply these changes</button>
+          <button id="back" class="secondary" type="button">Back</button>
+        </div>
+        <p id="edit-message" class="message" role="status"></p>
+      </section>
+    </main>
+  </div>
+</body>
+</html>

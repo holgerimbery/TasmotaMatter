@@ -45,6 +45,17 @@ test('new devices are appended, existing entries are applied and left unchanged'
     assert.deepEqual(devices.map(({ id, friendlyName, type }) => [id, friendlyName, type]), [
         ['AAA', 'Name AAA', 'light'], ['BB', 'Plug', 'outlet'], ['DD', 'Name DD', 'light'],
     ]);
+    assert.equal(manager.discoveries.find(device => device.id === 'CC').matter, 'excluded');
+    manager.setMatterState('AAA', 'exposed');
+    mqtt.emit('message', 'tasmota/discovery/AAA/config', JSON.stringify({
+        mac: 'AAA', t: 'AAA', ft: '%prefix%/%topic%/', fn: ['New device name'], ip: '192.168.1.2',
+    }));
+    const updated = manager.discoveries.find(device => device.id === 'AAA');
+    assert.equal(updated.name, 'New device name');
+    assert.equal(updated.ip, '192.168.1.2');
+    assert.equal(updated.matter, 'exposed');
+    assert.equal(updated.appliedName, 'Name AAA');
+    assert.equal(devices.length, 3);
 }));
 
 test('invalid files are rejected and never overwritten', () => withFile(async path => {
