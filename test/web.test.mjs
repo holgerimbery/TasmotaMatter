@@ -45,7 +45,10 @@ test('public status and authenticated configuration with validation and conflict
         assert.match(setCookie, /SameSite=Strict/);
         assert.match(setCookie, /; Secure/);
         cookie = setCookie.split(';')[0];
-        assert.equal((await get('/editor', { Cookie: cookie })).status, 200);
+        const editorResponse = await get('/editor', { Cookie: cookie });
+        assert.equal(editorResponse.status, 200);
+        const packageVersion = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')).version;
+        assert.ok((await editorResponse.text()).includes(`<span id="app-version">${packageVersion}</span>`));
         assert.deepEqual(await (await get('/api/pairing', { Cookie: cookie })).json(), { manualPairingCode: '12345678901' });
         let response = await get('/api/devices', { Cookie: cookie });
         const version = response.headers.get('etag');

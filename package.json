@@ -1,6 +1,6 @@
 {
     "name": "tasmota-matter-bridge",
-    "version": "1.0.0",
+    "version": "0.1.0",
     "description": "Matter Bridge for Tasmota Devices",
     "type": "module",
     "main": "dist/main.js",
