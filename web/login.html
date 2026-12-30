@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign in · TasmotaMatter</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <div class="shell">
+    <header>
+      <a class="brand" href="/"><span class="brand-icon">T</span><span>Tasmota<span class="accent">Matter</span></span></a>
+      <button id="theme" class="theme" type="button" aria-label="Toggle light and dark mode">◐ <span>Theme</span></button>
+    </header>
+    <main>
+      <a class="back" href="/">← Bridge overview</a>
+      <div class="eyebrow">ADMIN ACCESS</div>
+      <h1>Welcome <span class="accent">back.</span></h1>
+      <p class="lead">Sign in to manage your devices and view the pairing code.</p>
+      <section class="panel">
+        <form id="login-form">
+          <label for="username">Username</label>
+          <input id="username" name="username" autocomplete="username" required>
+          <label for="password">Password</label>
+          <input id="password" name="password" type="password" autocomplete="current-password" required>
+          <div class="actions login-actions"><button class="button" type="submit">Sign in</button></div>
+          <p id="login-message" class="message" role="status" aria-live="polite"></p>
+        </form>
+      </section>
+    </main>
+    <footer>&copy; 2026 <a href="https://instruo365.de/">Holger Imbery · instruo365.de</a> · <a href="https://www.gnu.org/licenses/gpl-3.0.html">GPL-3.0-only</a><br><a href="https://tasmota.github.io/docs/">Tasmota</a> by <a href="https://github.com/arendst">Theo Arends</a> and contributors.</footer>
+  </div>
+</body>
+</html>

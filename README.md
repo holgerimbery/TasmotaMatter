@@ -6,6 +6,15 @@ TasmotaMatter is a Node.js bridge that connects MQTT-enabled Tasmota devices to 
 
 The project was inspired by [benfollis/tasmota_to_matter](https://github.com/benfollis/tasmota_to_matter), but has since been extended with device-level configuration, improved MQTT discovery and state handling, Matter bridge refinements, tests, and a Docker deployment option with persistent storage. These additions are described below.
 
+TasmotaMatter works with [Tasmota](https://tasmota.github.io/docs/), created by
+[Theo Arends](https://github.com/arendst) and contributors.
+
+## License
+
+This program is licensed under [GPL-3.0-only](LICENSE). The original
+[tasmota_to_matter](https://github.com/benfollis/tasmota_to_matter) project declares
+the ISC license in its package metadata.
+
 ## Features
 
 - **Automatic device discovery:** Finds Tasmota devices through native MQTT discovery (`SetOption19 0`) without requiring a manually maintained device list.
@@ -138,14 +147,15 @@ npm start
 ### Web interface
 
 Open `http://<bridge-host-ip>:8080` on your network, or `http://127.0.0.1:8080`
-on the bridge host. The overview is public; device
-editing requires both settings in `.env`:
+on the bridge host. The overview is public; device editing and the Matter manual pairing code require
+signing in with both settings in `.env`:
 
 ```env
 WEB_USERNAME=your-username
 WEB_PASSWORD=your-strong-password
 # WEB_HOST=0.0.0.0
 # WEB_PORT=8080
+# WEB_SECURE_COOKIE=true
 ```
 
 Recreate the container (`docker compose up -d`) after changing `.env`. Editing is
@@ -155,12 +165,17 @@ the file changed since it was loaded; reload before retrying. Restart the bridge
 saving (`docker compose restart bridge`) to apply device changes.
 
 The interface listens on all IPv4 interfaces by default; restrict access with a firewall.
-Set `WEB_HOST=127.0.0.1` to allow access only from the bridge host. HTTP Basic
-authentication does **not** encrypt credentials or configuration: use a trusted network
+Set `WEB_HOST=127.0.0.1` to allow access only from the bridge host. HTTP
+does **not** encrypt credentials or configuration: use a trusted network
 and an HTTPS reverse proxy for remote access, and never expose the HTTP port directly to
 the internet. Anyone who can reach the interface can see bridge status. Docker environment
 variables are visible to users with access to the Docker daemon; protect `.env` and use a
-strong unique password.
+strong unique password. When accessing the interface exclusively through HTTPS, set
+`WEB_SECURE_COOKIE=true` so the session cookie is sent only over HTTPS. Use **Sign out**
+on the device management page to end your session.
+The initial setup code is sensitive; keep it private. To add another controller after
+commissioning, follow your existing controller's sharing instructions and use any code it
+provides.
 
 ### Pairing
 

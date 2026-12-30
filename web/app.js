@@ -32,12 +32,52 @@ if (nameField) {
     setInterval(refresh, 10000);
 }
 
+const loginForm = document.querySelector('#login-form');
+if (loginForm) {
+    loginForm.addEventListener('submit', async event => {
+        event.preventDefault();
+        const message = document.querySelector('#login-message');
+        const button = loginForm.querySelector('button');
+        button.disabled = true;
+        message.textContent = 'Signing in…';
+        try {
+            const response = await fetch('/api/login', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    username: document.querySelector('#username').value,
+                    password: document.querySelector('#password').value,
+                }),
+            });
+            if (!response.ok) throw new Error(await response.text());
+            location.assign('/editor');
+        } catch (error) {
+            message.textContent = error.message;
+            button.disabled = false;
+        }
+    });
+}
+
 const editor = document.querySelector('#devices');
 if (editor) {
     const save = document.querySelector('#save');
     const reload = document.querySelector('#reload');
     const message = document.querySelector('#editor-message');
+    const pairing = document.querySelector('#pairing-code');
     let version = '';
+    fetch('/api/pairing').then(async response => {
+        if (!response.ok) throw new Error(await response.text());
+        pairing.textContent = (await response.json()).manualPairingCode;
+    }).catch(error => { pairing.textContent = error.message; });
+    document.querySelector('#logout').addEventListener('click', async () => {
+        try {
+            const response = await fetch('/api/logout', { method: 'POST' });
+            if (!response.ok && response.status !== 401) throw new Error(await response.text());
+            location.replace('/');
+        } catch (error) {
+            message.textContent = `Sign out failed: ${error.message}`;
+        }
+    });
     const load = async () => {
         save.disabled = true;
         editor.disabled = true;

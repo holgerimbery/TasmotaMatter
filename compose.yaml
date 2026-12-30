@@ -11,6 +11,7 @@ services:
       WEB_PORT: ${WEB_PORT:-8080}
       WEB_USERNAME: ${WEB_USERNAME:-}
       WEB_PASSWORD: ${WEB_PASSWORD:-}
+      WEB_SECURE_COOKIE: ${WEB_SECURE_COOKIE:-false}
     volumes:
       - matter-data:/home/node/.matter
       - ./config:/app/config

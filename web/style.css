@@ -23,6 +23,10 @@ a { color: inherit; }
 .brand-icon { display: grid; place-items: center; border-radius: 12px; width: 36px; height: 36px; color: white; background: linear-gradient(140deg, #5c9aff, #2558d7); box-shadow: 0 6px 15px #2867e94a; }
 .accent { color: var(--blue); }
 button, textarea { font: inherit; }
+input { font: inherit; display: block; width: min(100%, 440px); color: var(--text); background: var(--background); border: 1px solid var(--border); border-radius: 10px; padding: 12px; }
+.header-actions { display: flex; gap: 8px; }
+.login-actions { margin-top: 24px; }
+.pairing-code { margin-top: 20px; font-size: 24px; font-weight: 700; color: var(--text); letter-spacing: .08em; overflow-wrap: anywhere; }
 button, .button { cursor: pointer; }
 .theme, .secondary { color: var(--text); background: var(--surface); border: 1px solid var(--border); padding: 10px 15px; border-radius: 10px; font-weight: 600; }
 main { padding: 72px 0 40px; }
@@ -49,7 +53,7 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .back { display: inline-block; color: var(--muted); text-decoration: none; margin-bottom: 32px; font-size: 14px; }
 label { display: block; font-size: 13px; font-weight: 700; margin: 26px 0 8px; }
 textarea { display: block; width: 100%; min-height: 360px; resize: vertical; color: var(--text); background: var(--background); border: 1px solid var(--border); border-radius: 12px; padding: 16px; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 13px; line-height: 1.6; }
-textarea:focus-visible, button:focus-visible, a:focus-visible { outline: 3px solid var(--blue); outline-offset: 3px; }
+textarea:focus-visible, input:focus-visible, button:focus-visible, a:focus-visible { outline: 3px solid var(--blue); outline-offset: 3px; }
 .hint { font-size: 13px; margin: 14px 0 20px; }
 code { color: var(--blue); }
 .actions { display: flex; gap: 10px; }

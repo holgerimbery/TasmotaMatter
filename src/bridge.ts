@@ -43,6 +43,10 @@ export class TasmotaBridge {
         };
     }
 
+    get pairingCode() {
+        return this.server?.state.commissioning.pairingCodes.manualPairingCode;
+    }
+
     constructor() { }
 
     async start() {
