@@ -1,0 +1,7 @@
+{
+  "devices": {
+    "AABBCCDDEEFF": { "name": "Kitchen lamp", "type": "dimmer", "exclude": false },
+    "112233445566": { "name": "Desk outlet", "type": "outlet", "exclude": false },
+    "778899AABBCC": { "name": "Garage relay", "type": "light", "exclude": true }
+  }
+}

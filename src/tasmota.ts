@@ -1,5 +1,6 @@
 import { EventEmitter } from 'events';
 import { TasmotaMqttClient } from './mqtt.js';
+import { DeviceConfigStore, DeviceSettings, DeviceType } from './config.js';
 
 export interface TasmotaDeviceConfig {
     id: string;
@@ -8,12 +9,15 @@ export interface TasmotaDeviceConfig {
     fullTopic: string;
     ip: string;
     features: string[];
+    type: DeviceType;
     prefixes: [string, string, string];
     powerStates: [string, string];
 }
 
 export class TasmotaDevice extends EventEmitter {
     public onOff: boolean | undefined;
+    /** Brightness in percent, as reported by Tasmota. */
+    public dimmer: number | undefined;
 
     constructor(
         public config: TasmotaDeviceConfig,
@@ -27,6 +31,9 @@ export class TasmotaDevice extends EventEmitter {
         this.mqtt.subscribe(`${this.topicFor(this.config.prefixes[2])}STATE`);
         this.mqtt.subscribe(`${this.topicFor(this.config.prefixes[1])}#`, () => {
             this.mqtt.publish(`${this.topicFor(this.config.prefixes[0])}Power`, '');
+            if (this.config.type === 'dimmer') {
+                this.mqtt.publish(`${this.topicFor(this.config.prefixes[0])}Dimmer`, '');
+            }
         });
     }
 
@@ -41,6 +48,7 @@ export class TasmotaDevice extends EventEmitter {
                 if (data && typeof data === 'object') {
                     const values = data as Record<string, unknown>;
                     this.updatePower(values.POWER ?? values.POWER1);
+                    this.updateDimmer(values.Dimmer);
                 }
             } catch (error) {
                 console.error(`Invalid Tasmota state on ${topic}:`, error);
@@ -66,6 +74,19 @@ export class TasmotaDevice extends EventEmitter {
         }
     }
 
+    private updateDimmer(value: unknown) {
+        if (typeof value !== 'number' || !(value >= 0 && value <= 100)) return;
+        if (this.dimmer !== value) {
+            this.dimmer = value;
+            this.emit('dimmer', value);
+        }
+    }
+
+    setDimmer(percent: number) {
+        this.dimmer = undefined;
+        this.mqtt.publish(`${this.topicFor(this.config.prefixes[0])}Dimmer`, String(percent));
+    }
+
     setPower(on: boolean) {
         this.onOff = undefined;
         this.mqtt.publish(`${this.topicFor(this.config.prefixes[0])}Power`, on ? 'ON' : 'OFF');
@@ -75,7 +96,9 @@ export class TasmotaDevice extends EventEmitter {
 export class TasmotaManager extends EventEmitter {
     private devices = new Map<string, TasmotaDevice>();
 
-    constructor(private mqtt: TasmotaMqttClient) {
+    private excluded = new Set<string>();
+
+    constructor(private mqtt: TasmotaMqttClient, private store?: DeviceConfigStore) {
         super();
         this.mqtt.on('message', (topic: string, message: string) => {
             if (/^tasmota\/discovery\/[^/]+\/config$/.test(topic)) {
@@ -109,7 +132,7 @@ export class TasmotaManager extends EventEmitter {
             console.error(`Invalid discovery configuration on ${topic}: missing MAC, topic or full topic`);
             return;
         }
-        if (this.devices.has(value.mac)) return;
+        if (this.devices.has(value.mac) || this.excluded.has(value.mac)) return;
         const names = Array.isArray(value.fn) ? value.fn : [];
         const friendlyName = typeof names[0] === 'string' && names[0] ? names[0] :
             typeof value.dn === 'string' && value.dn ? value.dn : value.t;
@@ -119,12 +142,25 @@ export class TasmotaManager extends EventEmitter {
         const powerStates = Array.isArray(value.state) && value.state.length >= 2 &&
             value.state.slice(0, 2).every((part: unknown) => typeof part === 'string' && part)
             ? value.state.slice(0, 2) as [string, string] : ['OFF', 'ON'] as [string, string];
+        let settings: Required<DeviceSettings> = { name: friendlyName, type: 'light', exclude: false };
+        try {
+            settings = this.store?.resolve(value.mac, friendlyName) ?? settings;
+        } catch (error) {
+            // Never expose a device that might be excluded in an unreadable file.
+            console.error(`Skipping ${friendlyName} (${value.mac}):`, error);
+            return;
+        }
+        if (settings.exclude) {
+            console.log(`Excluding Tasmota device: ${settings.name} (${value.mac})`);
+            this.excluded.add(value.mac);
+            return;
+        }
         const config: TasmotaDeviceConfig = {
-            id: value.mac, friendlyName, topic: value.t, fullTopic: value.ft,
+            id: value.mac, friendlyName: settings.name, topic: value.t, fullTopic: value.ft,
             ip: typeof value.ip === 'string' ? value.ip : '',
-            features: ['switch'], prefixes, powerStates,
+            features: ['switch'], type: settings.type, prefixes, powerStates,
         };
-        console.log(`Discovered Tasmota device: ${friendlyName} (${value.mac})`);
+        console.log(`Discovered Tasmota device: ${settings.name} (${value.mac}) as ${settings.type}`);
         const device = new TasmotaDevice(config, this.mqtt);
         this.devices.set(value.mac, device);
         this.emit('device', device);

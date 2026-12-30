@@ -62,6 +62,40 @@ test('bridged devices expose names and synchronize power in both directions', as
 
         assert.deepEqual(commands, [true, false, true]);
         assert.equal(endpoint.state.onOff.onOff, true);
+
+        const fake = (id, type) => {
+            const sent = [];
+            return Object.assign(new EventEmitter(), {
+                config: { id, friendlyName: id, type },
+                sent,
+                setPower: value => sent.push(['power', value]),
+                setDimmer: value => sent.push(['dimmer', value]),
+            });
+        };
+        const outlet = fake('plug', 'outlet');
+        await bridge.addDeviceToBridge(outlet);
+        assert.equal(aggregator.parts.get('plug-outlet').type.deviceType, 0x10a);
+
+        const dimmer = fake('dim', 'dimmer');
+        await bridge.addDeviceToBridge(dimmer);
+        const dimmable = aggregator.parts.get('dim-dimmer');
+        assert.equal(dimmable.type.deviceType, 0x101);
+        dimmer.emit('dimmer', 40);
+        for (let i = 0; i < 50 && dimmable.state.levelControl.currentLevel !== 102; i++) await delay(10);
+        assert.equal(dimmable.state.levelControl.currentLevel, 102);
+        assert.deepEqual(dimmer.sent, []);
+
+        const move = (command, level) => dimmable.act(agent => agent.levelControl[command](
+            { level, transitionTime: 0, optionsMask: {}, optionsOverride: {} },
+        ));
+        await move('moveToLevel', 200);
+        assert.deepEqual(dimmer.sent, [], 'level changes must not switch an off light on');
+        await move('moveToLevelWithOnOff', 127);
+        assert.deepEqual(dimmer.sent, [['dimmer', 50], ['power', true]]);
+        dimmer.sent.length = 0;
+        await move('moveToLevel', 254);
+        await move('moveToLevelWithOnOff', 1);
+        assert.deepEqual(dimmer.sent, [['dimmer', 100], ['power', false]]);
     } finally {
         await node?.close();
         await rm(storagePath, { recursive: true, force: true });

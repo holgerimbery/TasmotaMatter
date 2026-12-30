@@ -9,6 +9,7 @@ services:
       MQTT_PASSWORD: ${MQTT_PASSWORD:-}
     volumes:
       - matter-data:/home/node/.matter
+      - ./config:/app/config
 
 volumes:
   matter-data:
