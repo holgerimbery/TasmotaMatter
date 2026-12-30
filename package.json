@@ -10,7 +10,7 @@
     "scripts": {
         "start": "tsx src/main.ts",
         "build": "tsc",
-        "test": "npm run build && node --test test/bridge.test.mjs",
+        "test": "npm run build && node --test",
         "serve": "node dist/main.js",
         "clean": "rm -rf dist node_modules"
     },
