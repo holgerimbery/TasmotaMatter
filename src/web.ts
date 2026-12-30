@@ -62,7 +62,7 @@ function respond(res: ServerResponse, status: number, body: string, type = 'text
 }
 
 export async function startWebServer(status: () => BridgeStatus, options: WebOptions = {}) {
-    const host = options.host ?? process.env.WEB_HOST ?? '127.0.0.1';
+    const host = options.host ?? process.env.WEB_HOST ?? '0.0.0.0';
     const port = options.port ?? Number(process.env.WEB_PORT || 8080);
     const username = options.username ?? process.env.WEB_USERNAME ?? '';
     const password = options.password ?? process.env.WEB_PASSWORD ?? '';
