@@ -26,13 +26,13 @@ export class TasmotaBridge {
                 port: 5540,
             },
             productDescription: {
-                name: 'Tasmota Matter Bridge',
+                name: 'TasmotaMatter',
                 deviceType: 0x000e, // Aggregator
             },
             basicInformation: {
                 vendorName: 'Antigravity',
                 vendorId: 0xFFF1,
-                productName: 'Tasmota Bridge',
+                productName: 'TasmotaMatter',
                 productId: 0x8000,
                 serialNumber: '12345678',
             },
@@ -127,6 +127,8 @@ export function createTasmotaEndpoint(device: TasmotaDevice) {
         id: type === 'light' ? device.config.id : `${device.config.id}-${type}`,
         bridgedDeviceBasicInformation: {
             nodeLabel: toNodeLabel(device.config.friendlyName),
+            vendorName: 'Tasmota',
+            serialNumber: device.config.id,
             reachable: true,
         },
     };
