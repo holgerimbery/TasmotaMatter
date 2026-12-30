@@ -1,27 +1,35 @@
 # TasmotaMatter
 
-inspired by https://github.com/benfollis/tasmota_to_matter
+**Bring your Tasmota devices into Matter without giving up local control.**
 
-A Node.js bridge that exposes Tasmota devices (via MQTT) to the Matter ecosystem. This allows you to control your Tasmota-flashed devices using Apple Home, Google Home, Alexa, or any other Matter-compatible controller.
+TasmotaMatter is a Node.js bridge that connects MQTT-enabled Tasmota devices to the Matter ecosystem. It makes supported devices available to Apple Home, Google Home, Alexa, and other Matter-compatible controllers, while keeping communication on your local network.
+
+The project was inspired by [benfollis/tasmota_to_matter](https://github.com/benfollis/tasmota_to_matter), but has since been extended with device-level configuration, improved MQTT discovery and state handling, Matter bridge refinements, tests, and a Docker deployment option with persistent storage. These additions are described below.
 
 ## Features
-- **Auto-Discovery**: Automatically detects Tasmota devices using Native Discovery (`SetOption19 0`).
-- **Matter Support**: Exposes devices as Matter lights, dimmable lights or outlets.
-- **Local Control**: Runs entirely locally using MQTT.
-- **State Synchronization**: Tracks the first Tasmota power channel from MQTT status and telemetry.
+
+- **Automatic device discovery:** Finds Tasmota devices through native MQTT discovery (`SetOption19 0`) without requiring a manually maintained device list.
+- **Configurable Matter accessories:** Exposes supported devices as lights, dimmable lights, or outlets. Rename devices, change their accessory type, or exclude them from Matter through a persistent JSON configuration file.
+- **Local operation:** Uses MQTT for communication with Tasmota devices and does not depend on a cloud service for bridge operation.
+- **Reliable state synchronization:** Keeps the first Tasmota power channel in sync using MQTT status and telemetry, including support for custom topic prefixes and reconnects.
+- **Matter bridge metadata:** Advertises bridged-device names and identifiers through the appropriate Matter clusters and uses an aggregator topology.
+- **Docker support:** Includes a non-root container, Linux Docker Compose configuration, and persistent storage for Matter commissioning data.
+- **Command-forwarding tests:** Includes tests covering the forwarding of Matter commands to Tasmota.
 
 ## Prerequisites
-- **Node.js**: Version 18 or higher (v20 recommended).
-- **MQTT Broker**: A running MQTT broker (e.g., Mosquitto).
-- **Tasmota Devices**: Flashed with Tasmota 9.2+ and configured for MQTT.
+
+- **Node.js:** Version 18 or later; version 20 is recommended for direct installation.
+- **MQTT broker:** An accessible MQTT broker, such as Mosquitto.
+- **Tasmota devices:** Devices running Tasmota 9.2 or later, configured to connect to the MQTT broker.
+- **Matter controller:** A compatible controller or ecosystem for commissioning and managing the accessories.
 
 ## Docker (Linux)
 
-Docker Engine and Docker Compose are required. The bridge uses host networking for Matter's
-mDNS discovery and IPv6; ordinary Docker port mappings do not provide equivalent multicast
-discovery. Run it on a Linux host on the same network as the Matter controller. Docker Desktop
-on Windows/macOS does not provide equivalent LAN multicast with host networking, so use a Linux
-host or run the Node.js application directly on Windows/macOS.
+Docker is the recommended deployment option for a dedicated Linux host. Docker Engine and Docker Compose are required.
+
+Matter relies on mDNS discovery and IPv6 connectivity. For this reason, the container uses **host networking** rather than conventional port mappings, which do not provide equivalent multicast discovery. Run the bridge on a Linux host connected to the same network as your Matter controller.
+
+Docker Desktop on Windows or macOS does not offer equivalent LAN multicast behavior through host networking. On those systems, use a Linux host for Docker deployment or run the Node.js application directly.
 
 1. Copy the repository and create a `.env` file:
    ```env
@@ -29,22 +37,19 @@ host or run the Node.js application directly on Windows/macOS.
    # MQTT_USERNAME=user
    # MQTT_PASSWORD=pass
    ```
-   Use the broker's address reachable from the Docker host. The default is
-   `mqtt://127.0.0.1`, which refers to the host when using host networking.
+   Use an MQTT broker address reachable from the Docker host. The default is `mqtt://127.0.0.1`, which refers to the host when using host networking.
 2. Start the bridge and view the pairing code:
    ```bash
    docker compose up -d --build
    docker compose logs -f bridge
    ```
-3. Stop it with `docker compose down`. See [Updating and persistent data](#updating-and-persistent-data)
-   before updating or removing data.
+3. Stop the bridge with `docker compose down`. Read **Updating and persistent data** before updating the deployment or deleting stored data.
 
-The bridge requires UDP 5353 (mDNS) and UDP 5540 (Matter) on the host. Allow these in the
-host firewall and avoid conflicting Matter services on the same port.
+The host must allow UDP 5353 (mDNS) and UDP 5540 (Matter). Check the firewall and make sure no other Matter service is competing for the same port.
 
 ### Updating and persistent data
 
-From the repository directory, check your branch and local changes, then pull and rebuild:
+From the repository directory, check the active branch and any local changes before pulling the latest version and rebuilding:
 
 ```bash
 cd ~/tasmota_to_matter
@@ -53,24 +58,20 @@ git pull --ff-only && docker compose up -d --build
 docker compose logs -f bridge
 ```
 
-`git pull` updates the current branch from its configured upstream. If it fails, resolve any
-local changes or branch divergence before rebuilding. Compose recreates the container when
-needed; stopping it first is not necessary.
+`git pull` updates the current branch from its configured upstream. If it fails, resolve local changes or branch divergence before rebuilding. Docker Compose recreates the container when necessary, so there is no need to stop it first.
 
-Matter pairing and endpoint data are stored in the `matter-data` named Docker volume, while
-`config/devices.json` is stored in the host's `config` directory. Both survive a normal
-rebuild, restart, or `docker compose down`. Keep the same Compose project name so Compose
-uses the same volume; otherwise the bridge may appear unpaired. The device file is ignored
-by Git, so back it up separately.
+Two locations hold data that should survive updates:
 
-**Do not use `docker compose down -v`** unless you intend to delete the Matter volume and
-reset pairing. Deleting the host `config` directory also deletes the device file. Back up
-both the volume and device file separately; store backups securely because Matter data
-contains sensitive pairing information.
+- **Matter commissioning and endpoint data:** Stored in the `matter-data` named Docker volume.
+- **Device configuration:** Stored in `config/devices.json` in the host's `config` directory.
+
+Both persist across normal rebuilds, restarts, and `docker compose down`. Keep the same Compose project name so the deployment continues to use the existing volume; otherwise, the bridge may appear to have lost its pairing. Because `config/devices.json` is ignored by Git, back it up separately.
+
+**Do not use `docker compose down -v` unless you deliberately want to remove the Matter volume and reset pairing.** Deleting the host `config` directory also removes the device configuration file. Back up both locations separately and protect the backups: Matter storage contains sensitive commissioning information.
 
 ### Run the image without Compose
 
-On Linux, build and start the same image with Docker's `-e` environment options:
+You can also build and run the container directly on Linux, using Docker's `-e` options to pass environment variables:
 
 ```bash
 docker build -t tasmota-matter-bridge .
@@ -84,26 +85,23 @@ docker run -d --name tasmota-matter-bridge \
 docker logs -f tasmota-matter-bridge
 ```
 
-Replace the broker address; export `MQTT_USERNAME` and `MQTT_PASSWORD` in the shell if
-authentication is required, or omit both `-e` options. Docker environment variables are
-visible to users with access to the Docker daemon. Preserve the named volume when updating
-or recreating the container.
+Replace the broker address with your own. If authentication is required, export `MQTT_USERNAME` and `MQTT_PASSWORD` in the shell; otherwise, omit both `-e` options. Be aware that Docker environment variables can be inspected by users with access to the Docker daemon. Preserve the named volume when replacing or updating the container.
 
 ## Node.js installation
 
-1.  **Clone/Download** the repository.
-2.  **Setup Node.js**:
-    Install Node.js v18 or newer directly using your operating system's package manager or installer. You do not need NVM or a Node version manager.
+If you prefer to run the bridge without Docker:
 
-3.  **Install Dependencies**:
+1. **Clone or download** this repository.
+2. **Install Node.js:** Use your operating system's package manager or the official installer to install Node.js 18 or later. A version manager such as NVM is not required.
+3. **Install dependencies** from the repository directory:
     ```bash
     npm install
     ```
 
 ## Configuration
 
-1.  **Environment Variables**:
-    Create a `.env` file in the root directory (optional if using defaults):
+1. **Environment variables:**
+   Create a `.env` file in the repository root if you need to override the defaults:
     ```env
     # Default: mqtt://localhost
     MQTT_BROKER_URL=mqtt://192.168.1.10
@@ -113,11 +111,13 @@ or recreating the container.
     # MQTT_PASSWORD=pass
     ```
 
-2.  **Tasmota Configuration**:
-    Ensure your Tasmota devices have **Native Discovery** enabled. Run this command in the Tasmota Console:
+2. **Tasmota configuration:**
+   Enable native discovery on each Tasmota device by running the following command in its console:
     ```
     SetOption19 0
     ```
+
+Make sure the bridge and Tasmota devices connect to the same MQTT broker.
 
 ## Usage
 
@@ -127,31 +127,31 @@ npm start
 ```
 
 ### Pairing
-1.  When started, the application will display a **QR Code** and a textual pairing code in the terminal.
-2.  Open your Matter controller app (e.g., Apple Home on iOS).
-3.  Select "Add Accessory" and scan the QR code.
-4.  Your Tasmota devices should appear with their configured types!
 
-The first relay of each discovered device is exposed (as a light by default, see
-[Device configuration](#device-configuration)); other relay channels and energy measurements
-are not yet exposed. Friendly names are advertised through
-Matter's Bridged Device Basic Information cluster (limited to 32 characters). Identify effects
-are not supported: the bridge will not switch an appliance on or off merely to identify it.
-The bridge is advertised as `TasmotaMatter`; bridged devices advertise `Tasmota` as their
-vendor and their Tasmota MAC address as their serial number. Controller apps may display
-different names or omit these details.
-If upgrading an already commissioned older version, the corrected aggregator topology may cause
-controllers to rediscover endpoints or require re-pairing.
+1. On startup, the application displays a **QR code** and a numeric pairing code in the terminal.
+2. Open your Matter controller app, such as Apple Home on iOS.
+3. Choose **Add Accessory** (or the equivalent option) and scan the QR code.
+4. Once commissioned, the supported Tasmota devices become available as bridged Matter accessories.
+
+### Current device support and behavior
+
+The bridge currently exposes **the first relay or power channel of each discovered device**. Devices appear as lights by default, but you can configure them as dimmers or outlets. Additional relay channels and energy measurements are not yet exposed.
+
+A few Matter-specific details are worth knowing:
+
+- Friendly names are advertised through the **Bridged Device Basic Information** cluster and are limited to 32 characters.
+- The bridge is advertised as `TasmotaMatter`. Bridged accessories identify `Tasmota` as their vendor and use their Tasmota MAC address as the serial number.
+- Identify effects are intentionally unsupported. The bridge will not toggle a connected appliance simply to identify it.
+- Controller apps may choose how to display names and device metadata, so the information shown can vary by ecosystem.
+- When upgrading an already commissioned installation from an older version, the corrected aggregator topology may cause a controller to rediscover endpoints or require re-pairing.
 
 ## Device configuration
 
-Change an accessory's name or type, or hide it, in `config/devices.json` (override the path
-with the `DEVICES_FILE` environment variable). The file is created on first start and every
-newly discovered device is **added automatically**. Existing entries are **never changed** by
-the bridge, so your edits and exclusions are kept.
+You can customize accessories in `config/devices.json`. Set the `DEVICES_FILE` environment variable if you want to use a different path.
 
-Sample (also in [`devices.example.json`](devices.example.json)); keys are the device MAC
-addresses:
+The bridge creates the file on first startup and **automatically adds newly discovered devices**. It does **not overwrite existing entries**, so custom names, device types, and exclusions remain in place.
+
+The following example is also available in `devices.example.json`. Each device is identified by its MAC address:
 
 ```json
 {
@@ -163,41 +163,38 @@ addresses:
 }
 ```
 
-| Property  | Values                               | Default      |
+| Property | Values | Default |
 |-----------|--------------------------------------|--------------|
-| `name`    | Accessory name (first 32 characters) | Tasmota name |
-| `type`    | `light`, `dimmer`, `outlet`          | `light`      |
-| `exclude` | `true` hides the device from Matter  | `false`      |
+| `name` | Accessory name (first 32 characters) | Tasmota name |
+| `type` | `light`, `dimmer`, `outlet` | `light` |
+| `exclude` | `true` hides the device from Matter | `false` |
 
-Restart after editing (`docker compose restart bridge`, or restart `npm start`). An invalid
-file stops the bridge with an error in the logs. Use `dimmer` only for devices that support
-Tasmota's `Dimmer` command. Changing the type creates a new accessory in your controller, so
-you may need to reassign rooms and automations; a name set in the controller app may take
-precedence over `name`.
+Restart the bridge after making changes (`docker compose restart bridge`, or restart `npm start`). If the JSON file is invalid, the bridge stops and reports the error in its logs.
 
-With Docker, the container runs as user ID 1000, which needs write access to the `config`
-directory (`sudo chown -R 1000:1000 config` if your user has a different ID).
+Use `dimmer` only with devices that support Tasmota's `Dimmer` command. Changing an accessory's type creates a new accessory in the Matter controller, so room assignments or automations may need to be updated. Names assigned directly in a controller app may take precedence over the configured `name`.
 
-## Changelog
+**Docker file permissions:** The container runs as user ID 1000 and needs write access to the `config` directory. If your host user has a different ID, adjust ownership as needed (`sudo chown -R 1000:1000 config`).
 
-Changes and additions:
+## Project development and additions
 
-- Added `config/devices.json` to rename, exclude and set the type (light, dimmer, outlet) of
-  devices; new devices are appended automatically.
+TasmotaMatter builds on the idea of exposing Tasmota devices through Matter, with additional work focused on making the bridge more configurable, dependable, and practical to deploy.
 
-- Fixed Matter's Node.js platform initialization and added command-forwarding tests.
-- Filtered native MQTT discovery to configuration messages and validate their contents.
-- Added Matter bridged-device labels and an aggregator; synchronize first-channel MQTT power
-  state, including custom Tasmota topic prefixes and reconnects.
-- Explicitly reject unsupported Identify effects rather than producing startup warnings.
-- Added a non-root Docker image, Linux Compose setup, persistent Matter storage and Docker usage
-  instructions.
+The changes and additions include:
+
+- **Persistent per-device configuration:** Added `config/devices.json` to rename devices, choose between light, dimmer, and outlet types, and exclude devices from Matter. New devices are registered automatically without overwriting existing settings.
+- **Matter integration and testing:** Fixed Node.js Matter platform initialization and added command-forwarding tests.
+- **Safer MQTT discovery:** Restricted native discovery handling to configuration messages and added validation of incoming discovery data.
+- **Bridge topology and state handling:** Added bridged-device labels and an aggregator, with first-channel power-state synchronization that handles custom Tasmota MQTT topic prefixes and reconnections.
+- **Explicit handling of unsupported behavior:** Rejected unsupported Identify effects rather than allowing them to produce startup warnings.
+- **Production-oriented container deployment:** Added a non-root Docker image, Linux Compose configuration, persistent Matter storage, and deployment and update guidance.
+
+These are functional changes to the bridge, not simply packaging or documentation changes to the original project.
 
 ## Troubleshooting
-- **No Devices Found**: 
-  - Check your MQTT connection.
-  - Verify `SetOption19 0` is set on your devices.
-  - Ensure the bridge is connected to the same MQTT broker as your devices.
-- **Connection Refused**: Check the `MQTT_BROKER_URL` in your `.env` file.
-- **Matter pairing fails in Docker**: Check Linux host networking, IPv6, UDP 5353/5540,
-  firewall settings and that the controller is on the same LAN.
+
+- **No devices are discovered:**
+  - Check that the MQTT broker is reachable and the bridge connects successfully.
+  - Confirm that `SetOption19 0` is configured on the Tasmota devices.
+  - Verify that the devices and bridge are using the same MQTT broker.
+- **MQTT connection refused:** Check `MQTT_BROKER_URL` in `.env`, along with broker availability and credentials if authentication is enabled.
+- **Matter pairing fails in Docker:** Verify Linux host networking, IPv6, UDP 5353/5540, host firewall rules, and connectivity between the controller and the bridge on the local network.
