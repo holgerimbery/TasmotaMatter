@@ -39,11 +39,62 @@ the ISC license in its package metadata.
 
 ## Docker (Linux)
 
-Docker is the recommended deployment option for a dedicated Linux host. Docker Engine and Docker Compose are required.
+Docker is the recommended deployment option for a dedicated Linux host. Docker Engine is required; the Compose setup also requires Docker Compose.
 
 Matter relies on mDNS discovery and IPv6 connectivity. For this reason, the container uses **host networking** rather than conventional port mappings, which do not provide equivalent multicast discovery. Run the bridge on a Linux host connected to the same network as your Matter controller.
 
 Docker Desktop on Windows or macOS does not offer equivalent LAN multicast behavior through host networking. On those systems, use a Linux host for Docker deployment or run the Node.js application directly.
+
+### Quickstart with Docker Hub
+
+The published image supports Linux AMD64 and ARM64. Create a directory for your
+installation, then create an `.env` file in it with your MQTT broker address and
+your own web credentials:
+
+```bash
+mkdir -p ~/tasmotamatter/config
+cd ~/tasmotamatter
+```
+
+```env
+MQTT_BROKER_URL=mqtt://192.168.1.10
+WEB_USERNAME=your-username
+WEB_PASSWORD=your-strong-password
+# MQTT_USERNAME=your-mqtt-username
+# MQTT_PASSWORD=your-mqtt-password
+```
+
+Save these settings in `.env`, then restrict access with `chmod 600 .env`. The
+container runs as UID 1000 and must be able to write to `config`; if necessary,
+change that directory's ownership or permissions before starting.
+
+```bash
+docker pull holgerimbery/tasmotamatter:v0.2.0
+docker run -d --name tasmotamatter \
+  --network host --restart unless-stopped \
+  -v tasmotamatter:/home/node/.matter \
+  -v "$PWD/config:/app/config" \
+  --env-file .env \
+  holgerimbery/tasmotamatter:v0.2.0
+docker logs -f tasmotamatter
+```
+
+Open `http://<bridge-host-ip>:8080`, sign in, and use the pairing QR or manual
+code for initial commissioning. Enable native Tasmota discovery with
+`SetOption19 0` and connect your devices to the same MQTT broker.
+
+The `tasmotamatter` volume retains Matter commissioning and endpoint data when
+the container is stopped, removed, or replaced. Keep it when updating; removing
+the volume resets pairing. Device configuration remains in `config/devices.json`
+on the host. Back up both separately. The volume is shared with the Compose
+setup below: stop the existing container before switching deployment methods.
+Do not run two instances using the same volume or Matter port.
+
+To update, pull the desired version, stop and remove only the container, then
+repeat `docker run` with that version and the same volume and config directory.
+The mutable `latest` tag is also available.
+
+### Build with Docker Compose
 
 1. Copy the repository and create a `.env` file from the example if you do not already have one:
    ```bash
@@ -121,11 +172,14 @@ The GitHub Actions publishing workflow builds `holgerimbery/tasmotamatter` for
 token with push access and add it as the repository Actions secret
 `DOCKERHUB_TOKEN`. Never commit the token.
 
-Publishing a GitHub release pushes its tag to Docker Hub; stable releases also
-update `latest`. Pre-releases do not update `latest`. The workflow can also be
+Publishing a GitHub release pushes its tag (for example `v0.2.0`) to Docker Hub;
+the release tag must match `package.json`. Images include the application version
+as an OCI label. Stable releases also update `latest`. Pre-releases do not update
+`latest`. The workflow can also be
 started manually from `main`, which updates `latest`. The image is available
 only after a successful publishing run. Docker selects the appropriate
-architecture automatically when pulling it.
+architecture automatically when pulling it. The workflow also updates the
+Docker Hub description from `DOCKERHUB.md`.
 
 ## Node.js installation
 
@@ -225,6 +279,7 @@ A few Matter-specific details are worth knowing:
 
 - Friendly names are advertised through the **Bridged Device Basic Information** cluster and are limited to 32 characters.
 - The bridge is advertised as `TasmotaMatter`. Bridged accessories identify `Tasmota` as their vendor and use their Tasmota MAC address as the serial number.
+- The bridge uses a Matter test vendor ID; controller compatibility may vary.
 - Identify effects are intentionally unsupported. The bridge will not toggle a connected appliance simply to identify it.
 - Controller apps may choose how to display names and device metadata, so the information shown can vary by ecosystem.
 - When upgrading an already commissioned installation from an older version, the corrected aggregator topology may cause a controller to rediscover endpoints or require re-pairing.
