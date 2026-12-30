@@ -180,7 +180,7 @@ directory (`sudo chown -R 1000:1000 config` if your user has a different ID).
 
 ## Changelog
 
-Changes in this fork:
+Changes and additions:
 
 - Added `config/devices.json` to rename, exclude and set the type (light, dimmer, outlet) of
   devices; new devices are appended automatically.
