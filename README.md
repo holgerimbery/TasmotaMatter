@@ -1,4 +1,6 @@
-# Tasmota to Matter Bridge
+# TasmotaMatter
+
+inspired by https://github.com/benfollis/tasmota_to_matter
 
 A Node.js bridge that exposes Tasmota devices (via MQTT) to the Matter ecosystem. This allows you to control your Tasmota-flashed devices using Apple Home, Google Home, Alexa, or any other Matter-compatible controller.
 
