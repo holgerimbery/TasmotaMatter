@@ -22,7 +22,9 @@
       <h1>Make your devices <span class="accent">feel at home.</span></h1>
       <p class="lead">Edit your device configuration below. Changes are validated before saving.</p>
       <section class="panel" aria-labelledby="pairing-title">
-        <div class="panel-heading"><div><h2 id="pairing-title">Matter setup code</h2><p>Use this code for initial commissioning.</p></div><span class="badge">Protected</span></div>
+        <div class="panel-heading"><div><h2 id="pairing-title">Matter setup code</h2><p>Scan the QR code or enter the manual code for initial commissioning.</p></div><span class="badge">Protected</span></div>
+        <img id="pairing-qr" class="pairing-qr" alt="Matter pairing QR code" hidden>
+        <p id="pairing-qr-error" class="message" role="status"></p>
         <p id="pairing-code" class="pairing-code" aria-live="polite">Loading…</p>
         <p class="hint">Keep this code private. To add another controller after commissioning, follow the existing controller's sharing instructions and use any code it provides.</p>
       </section>

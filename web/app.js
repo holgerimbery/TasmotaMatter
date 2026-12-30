@@ -64,6 +64,12 @@ if (editor) {
     const reload = document.querySelector('#reload');
     const message = document.querySelector('#editor-message');
     const pairing = document.querySelector('#pairing-code');
+    const qr = document.querySelector('#pairing-qr');
+    qr.addEventListener('load', () => { qr.hidden = false; });
+    qr.addEventListener('error', () => {
+        document.querySelector('#pairing-qr-error').textContent = 'Pairing QR code is unavailable.';
+    });
+    qr.src = '/api/pairing/qr';
     let version = '';
     fetch('/api/pairing').then(async response => {
         if (!response.ok) throw new Error(await response.text());

@@ -1,6 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createServer, IncomingMessage, ServerResponse } from 'node:http';
+import QRCode from 'qrcode';
 import { DeviceConfigStore } from './config.js';
 
 interface BridgeStatus {
@@ -18,6 +19,7 @@ interface WebOptions {
     password?: string;
     store?: DeviceConfigStore;
     pairingCode?: () => string | undefined;
+    qrPairingCode?: () => string | undefined;
     secureCookie?: boolean;
 }
 
@@ -93,7 +95,7 @@ export async function startWebServer(status: () => BridgeStatus, options: WebOpt
         const expires = sessions.get(token);
         const authenticated = expires !== undefined && expires > Date.now();
         if (expires !== undefined && !authenticated) sessions.delete(token);
-        const protectedPath = path === '/editor' || path === '/api/devices' || path === '/api/pairing' ||
+        const protectedPath = path === '/editor' || path === '/api/devices' || path === '/api/pairing' || path === '/api/pairing/qr' ||
             path === '/api/logout';
         if (protectedPath) {
             if (!username || !password) {
@@ -164,6 +166,15 @@ export async function startWebServer(status: () => BridgeStatus, options: WebOpt
                     return;
                 }
                 respond(res, 200, JSON.stringify({ manualPairingCode: code }), 'application/json; charset=utf-8');
+            } else if (path === '/api/pairing/qr' && req.method === 'GET') {
+                const code = options.qrPairingCode?.();
+                if (!code) {
+                    respond(res, 503, 'Pairing QR code is unavailable');
+                    return;
+                }
+                const image = await QRCode.toBuffer(code, { type: 'png', margin: 4, scale: 8 });
+                res.writeHead(200, { 'Content-Type': 'image/png' });
+                res.end(image);
             } else if (path === '/api/status' && req.method === 'GET') {
                 respond(res, 200, JSON.stringify(status()), 'application/json; charset=utf-8');
             } else if (path === '/api/devices' && req.method === 'GET') {

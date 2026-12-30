@@ -27,10 +27,12 @@
         "@matter/node": "^0.12.6",
         "@matter/nodejs": "^0.12.6",
         "dotenv": "^16.3.1",
-        "mqtt": "^5.3.3"
+        "mqtt": "^5.3.3",
+        "qrcode": "^1.5.4"
     },
     "devDependencies": {
         "@types/node": "^20.10.5",
+        "@types/qrcode": "^1.5.6",
         "tsx": "^4.7.0",
         "typescript": "^5.3.3"
     }

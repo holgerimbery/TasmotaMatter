@@ -31,6 +31,8 @@ input { font: inherit; display: block; width: min(100%, 440px); color: var(--tex
 .header-actions { display: flex; gap: 8px; }
 .login-actions { margin-top: 24px; }
 .pairing-code { margin-top: 20px; font-size: 24px; font-weight: 700; color: var(--text); letter-spacing: .08em; overflow-wrap: anywhere; }
+.pairing-qr { display: block; width: min(100%, 264px); height: auto; margin-top: 20px; background: white; }
+.pairing-qr[hidden] { display: none; }
 button, .button { cursor: pointer; }
 .theme, .secondary { color: var(--text); background: var(--surface); border: 1px solid var(--border); padding: 10px 15px; border-radius: 10px; font-weight: 600; }
 main { padding: 72px 0 40px; }
