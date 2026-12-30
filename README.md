@@ -290,6 +290,12 @@ Matter exposure does not prove that a controller has synchronized the accessory.
 The existing JSON editor remains available. Back up `config/devices.json` and Matter
 storage before testing.
 
+This preview is an early step toward a simple, integrated Tasmota administration
+experience. Future possibilities include guided MQTT onboarding, support for
+password-protected devices, clearer live connectivity and device health, and
+additional maintenance tools. These are ideas for future development, not
+features available in this preview or a committed release schedule.
+
 ### Pairing
 
 1. On startup, the application displays a **QR code** and a numeric pairing code in the terminal. Both are also available on the signed-in device management page.
