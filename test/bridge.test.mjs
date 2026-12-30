@@ -15,7 +15,11 @@ test('bridged devices expose names and synchronize power in both directions', as
     const { ServerNode } = await import('@matter/node');
     const { AggregatorEndpoint } = await import('@matter/node/endpoints/aggregator');
     const { Endpoint } = await import('@matter/node');
-    const { TasmotaBridge } = await import('../dist/bridge.js');
+    const { TasmotaBridge, bridgeOptions } = await import('../dist/bridge.js');
+
+    const options = bridgeOptions();
+    assert.equal(options.productDescription.name, 'TasmotaMatter');
+    assert.equal(options.basicInformation.productName, 'TasmotaMatter');
 
     let node;
     try {

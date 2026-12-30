@@ -9,6 +9,24 @@ import { BridgedDeviceBasicInformationServer } from '@matter/node/behaviors/brid
 import { TasmotaManager, TasmotaDevice } from './tasmota.js';
 import { TasmotaMqttClient } from './mqtt.js';
 
+export function bridgeOptions() {
+    return {
+        id: 'tasmota-bridge',
+        network: { port: 5540 },
+        productDescription: {
+            name: 'TasmotaMatter',
+            deviceType: 0x000e,
+        },
+        basicInformation: {
+            vendorName: 'Antigravity',
+            vendorId: 0xFFF1,
+            productName: 'TasmotaMatter',
+            productId: 0x8000,
+            serialNumber: '12345678',
+        },
+    };
+}
+
 export class TasmotaBridge {
     private server: ServerNode | undefined;
     private aggregator: Endpoint<typeof AggregatorEndpoint> | undefined;
@@ -20,23 +38,7 @@ export class TasmotaBridge {
         store.load();
 
         // Initialize Matter configuration
-        this.server = await ServerNode.create({
-            id: 'tasmota-bridge',
-            network: {
-                port: 5540,
-            },
-            productDescription: {
-                name: 'TasmotaMatter',
-                deviceType: 0x000e, // Aggregator
-            },
-            basicInformation: {
-                vendorName: 'Antigravity',
-                vendorId: 0xFFF1,
-                productName: 'TasmotaMatter',
-                productId: 0x8000,
-                serialNumber: '12345678',
-            },
-        });
+        this.server = await ServerNode.create(bridgeOptions());
 
         this.aggregator = new Endpoint(AggregatorEndpoint, { id: 'tasmota-devices' });
         await this.server.add(this.aggregator);
