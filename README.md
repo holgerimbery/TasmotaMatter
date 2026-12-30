@@ -34,12 +34,37 @@ host or run the Node.js application directly on Windows/macOS.
    docker compose up -d --build
    docker compose logs -f bridge
    ```
-3. Stop it with `docker compose down`. The `matter-data` volume retains Matter pairing
-   and endpoint data across container recreation. Do not remove the volume unless you intend
-   to reset pairing.
+3. Stop it with `docker compose down`. See [Updating and persistent data](#updating-and-persistent-data)
+   before updating or removing data.
 
 The bridge requires UDP 5353 (mDNS) and UDP 5540 (Matter) on the host. Allow these in the
 host firewall and avoid conflicting Matter services on the same port.
+
+### Updating and persistent data
+
+From the repository directory, check your branch and local changes, then pull and rebuild:
+
+```bash
+cd ~/tasmota_to_matter
+git status
+git pull --ff-only && docker compose up -d --build
+docker compose logs -f bridge
+```
+
+`git pull` updates the current branch from its configured upstream. If it fails, resolve any
+local changes or branch divergence before rebuilding. Compose recreates the container when
+needed; stopping it first is not necessary.
+
+Matter pairing and endpoint data are stored in the `matter-data` named Docker volume, while
+`config/devices.json` is stored in the host's `config` directory. Both survive a normal
+rebuild, restart, or `docker compose down`. Keep the same Compose project name so Compose
+uses the same volume; otherwise the bridge may appear unpaired. The device file is ignored
+by Git, so back it up separately.
+
+**Do not use `docker compose down -v`** unless you intend to delete the Matter volume and
+reset pairing. Deleting the host `config` directory also deletes the device file. Back up
+both the volume and device file separately; store backups securely because Matter data
+contains sensitive pairing information.
 
 ### Run the image without Compose
 
