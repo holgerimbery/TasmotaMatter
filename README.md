@@ -197,6 +197,13 @@ provides.
 3. Choose **Add Accessory** (or the equivalent option) and scan the QR code.
 4. Once commissioned, the supported Tasmota devices become available as bridged Matter accessories.
 
+### Versioning
+
+The application version is defined in `package.json` and shown on the signed-in
+device management page. To update it, run `npm version <version> --no-git-tag-version`
+and commit both `package.json` and `package-lock.json`. Tag the merged release
+commit as `v<version>`.
+
 ### Current device support and behavior
 
 The bridge currently exposes **the first relay or power channel of each discovered device**. Devices appear as lights by default, but you can configure them as dimmers or outlets. Additional relay channels and energy measurements are not yet exposed.

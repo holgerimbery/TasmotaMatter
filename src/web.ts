@@ -70,6 +70,12 @@ async function readBody(req: IncomingMessage) {
 }
 
 export async function startWebServer(status: () => BridgeStatus, options: WebOptions = {}) {
+    const metadata: unknown = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+    if (!metadata || typeof metadata !== 'object' || !('version' in metadata) ||
+        typeof metadata.version !== 'string' || !/^[0-9A-Za-z.+-]+$/.test(metadata.version)) {
+        throw new Error('Invalid application version in package.json');
+    }
+    const appVersion = metadata.version;
     const host = options.host ?? process.env.WEB_HOST ?? '0.0.0.0';
     const port = options.port ?? Number(process.env.WEB_PORT || 8080);
     const username = options.username ?? process.env.WEB_USERNAME ?? '';
@@ -211,7 +217,7 @@ export async function startWebServer(status: () => BridgeStatus, options: WebOpt
             } else if (req.method === 'GET' && path && assets.has(path)) {
                 const [file, type] = assets.get(path)!;
                 const contents = readFileSync(new URL(`../web/${file}`, import.meta.url), 'utf8');
-                respond(res, 200, contents, type);
+                respond(res, 200, file === 'editor.html' ? contents.replace('{{APP_VERSION}}', appVersion) : contents, type);
             } else {
                 respond(res, 404, 'Not found');
             }
