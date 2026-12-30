@@ -11,13 +11,21 @@
   <div class="shell">
     <header>
       <a class="brand" href="/"><span class="brand-icon">T</span><span>Tasmota<span class="accent">Matter</span></span></a>
-      <button id="theme" class="theme" type="button" aria-label="Toggle light and dark mode">◐ <span>Theme</span></button>
+      <div class="header-actions">
+        <button id="theme" class="theme" type="button" aria-label="Toggle light and dark mode">◐ <span>Theme</span></button>
+        <button id="logout" class="secondary" type="button">Sign out</button>
+      </div>
     </header>
     <main>
       <a class="back" href="/">← Bridge overview</a>
       <div class="eyebrow">DEVICE MANAGEMENT</div>
       <h1>Make your devices <span class="accent">feel at home.</span></h1>
       <p class="lead">Edit your device configuration below. Changes are validated before saving.</p>
+      <section class="panel" aria-labelledby="pairing-title">
+        <div class="panel-heading"><div><h2 id="pairing-title">Matter setup code</h2><p>Use this code for initial commissioning.</p></div><span class="badge">Protected</span></div>
+        <p id="pairing-code" class="pairing-code" aria-live="polite">Loading…</p>
+        <p class="hint">Keep this code private. To add another controller after commissioning, follow the existing controller's sharing instructions and use any code it provides.</p>
+      </section>
       <section class="panel">
         <div class="panel-heading"><div><h2>devices.json</h2><p>Device IDs are Tasmota MAC addresses.</p></div><span class="badge">Protected</span></div>
         <label for="devices">Device configuration (JSON)</label>
@@ -27,7 +35,7 @@
         <p id="editor-message" class="message" role="status" aria-live="polite"></p>
       </section>
     </main>
-    <footer>TasmotaMatter <span>·</span> Running locally</footer>
+    <footer>&copy; 2026 <a href="https://instruo365.de/">Holger Imbery · instruo365.de</a> · <a href="https://www.gnu.org/licenses/gpl-3.0.html">GPL-3.0-only</a><br><a href="https://tasmota.github.io/docs/">Tasmota</a> by <a href="https://github.com/arendst">Theo Arends</a> and contributors.</footer>
   </div>
 </body>
 </html>

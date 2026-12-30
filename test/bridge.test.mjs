@@ -45,6 +45,8 @@ test('bridged devices expose names and synchronize power in both directions', as
             setPower: value => commands.push(value),
         });
         const bridge = new TasmotaBridge();
+        bridge.server = node;
+        assert.match(bridge.pairingCode, /^\d{11,21}$/);
         bridge.aggregator = aggregator;
         await bridge.addDeviceToBridge(device);
         const endpoint = aggregator.parts.get('test-device');

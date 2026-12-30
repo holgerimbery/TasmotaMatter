@@ -1,4 +1,4 @@
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createServer, IncomingMessage, ServerResponse } from 'node:http';
 import { DeviceConfigStore } from './config.js';
@@ -17,11 +17,14 @@ interface WebOptions {
     username?: string;
     password?: string;
     store?: DeviceConfigStore;
+    pairingCode?: () => string | undefined;
+    secureCookie?: boolean;
 }
 
 const assets = new Map([
     ['/', ['index.html', 'text/html; charset=utf-8']],
     ['/editor', ['editor.html', 'text/html; charset=utf-8']],
+    ['/login', ['login.html', 'text/html; charset=utf-8']],
     ['/style.css', ['style.css', 'text/css; charset=utf-8']],
     ['/app.js', ['app.js', 'text/javascript; charset=utf-8']],
 ]);
@@ -35,15 +38,6 @@ function equal(left: string, right: string) {
     const a = Buffer.from(left);
     const b = Buffer.from(right);
     return a.length === b.length && timingSafeEqual(a, b);
-}
-
-function authenticated(req: IncomingMessage, username: string, password: string) {
-    const header = req.headers.authorization;
-    if (!header?.startsWith('Basic ')) return false;
-    const credentials = Buffer.from(header.slice(6), 'base64').toString('utf8');
-    const colon = credentials.indexOf(':');
-    return colon !== -1 && equal(credentials.slice(0, colon), username) &&
-        equal(credentials.slice(colon + 1), password);
 }
 
 function sameOrigin(req: IncomingMessage) {
@@ -61,36 +55,116 @@ function respond(res: ServerResponse, status: number, body: string, type = 'text
     res.end(body);
 }
 
+async function readBody(req: IncomingMessage) {
+    let size = 0;
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) {
+        const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+        size += bytes.length;
+        if (size > MAX_BODY) return undefined;
+        chunks.push(bytes);
+    }
+    return Buffer.concat(chunks).toString('utf8');
+}
+
 export async function startWebServer(status: () => BridgeStatus, options: WebOptions = {}) {
     const host = options.host ?? process.env.WEB_HOST ?? '0.0.0.0';
     const port = options.port ?? Number(process.env.WEB_PORT || 8080);
     const username = options.username ?? process.env.WEB_USERNAME ?? '';
     const password = options.password ?? process.env.WEB_PASSWORD ?? '';
+    const secureCookie = options.secureCookie ?? (process.env.WEB_SECURE_COOKIE === 'true');
     if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('Invalid WEB_PORT');
     if (!!username !== !!password || username.includes(':')) {
         throw new Error('Set both WEB_USERNAME and WEB_PASSWORD; username must not contain a colon');
     }
     const store = options.store ?? new DeviceConfigStore();
+    const sessions = new Map<string, number>();
+    const cookieName = 'tasmota_session';
+    const sessionLifetime = 12 * 60 * 60 * 1000;
+    const cookieAttributes = `HttpOnly; SameSite=Strict; Path=/${secureCookie ? '; Secure' : ''}`;
     const server = createServer(async (req, res) => {
         res.setHeader('Cache-Control', 'no-store');
         res.setHeader('X-Content-Type-Options', 'nosniff');
         res.setHeader('X-Frame-Options', 'DENY');
         res.setHeader('Content-Security-Policy', "default-src 'self'; frame-ancestors 'none'; base-uri 'none'");
         const path = req.url?.split('?')[0];
-        const protectedPath = path === '/editor' || path === '/api/devices';
+        const token = req.headers.cookie?.split(';').map(part => part.trim())
+            .find(part => part.startsWith(`${cookieName}=`))?.slice(cookieName.length + 1) ?? '';
+        const expires = sessions.get(token);
+        const authenticated = expires !== undefined && expires > Date.now();
+        if (expires !== undefined && !authenticated) sessions.delete(token);
+        const protectedPath = path === '/editor' || path === '/api/devices' || path === '/api/pairing' ||
+            path === '/api/logout';
         if (protectedPath) {
             if (!username || !password) {
                 respond(res, 503, 'Device editing is disabled. Configure WEB_USERNAME and WEB_PASSWORD.');
                 return;
             }
-            if (!authenticated(req, username, password)) {
-                res.setHeader('WWW-Authenticate', 'Basic realm="TasmotaMatter", charset="UTF-8"');
+            if (!authenticated) {
+                if (path === '/editor' && req.method === 'GET') {
+                    res.writeHead(303, { Location: '/login' });
+                    res.end();
+                    return;
+                }
                 respond(res, 401, 'Authentication required');
                 return;
             }
         }
         try {
-            if (path === '/api/status' && req.method === 'GET') {
+            if (path === '/api/login' && req.method === 'POST') {
+                if (!username || !password) {
+                    respond(res, 503, 'Device editing is disabled. Configure WEB_USERNAME and WEB_PASSWORD.');
+                    return;
+                }
+                if (!sameOrigin(req) || req.headers['content-type'] !== 'application/json') {
+                    respond(res, 403, 'A same-origin JSON request is required');
+                    return;
+                }
+                const text = await readBody(req);
+                if (text === undefined) {
+                    respond(res, 413, 'Request is too large');
+                    return;
+                }
+                let credentials: unknown;
+                try {
+                    credentials = JSON.parse(text);
+                } catch {
+                    respond(res, 400, 'Invalid login request');
+                    return;
+                }
+                if (!credentials || typeof credentials !== 'object' ||
+                    !('username' in credentials) || !('password' in credentials) ||
+                    typeof credentials.username !== 'string' || typeof credentials.password !== 'string' ||
+                    !equal(credentials.username, username) || !equal(credentials.password, password)) {
+                    respond(res, 401, 'Invalid username or password');
+                    return;
+                }
+                for (const [id, expiry] of sessions) if (expiry <= Date.now()) sessions.delete(id);
+                if (sessions.size >= 100) {
+                    respond(res, 503, 'Too many active sessions');
+                    return;
+                }
+                if (token) sessions.delete(token);
+                const id = randomBytes(32).toString('hex');
+                sessions.set(id, Date.now() + sessionLifetime);
+                res.setHeader('Set-Cookie', `${cookieName}=${id}; ${cookieAttributes}; Max-Age=43200`);
+                respond(res, 200, 'Signed in');
+            } else if (path === '/api/logout' && req.method === 'POST') {
+                if (!sameOrigin(req)) {
+                    respond(res, 403, 'A same-origin request is required');
+                    return;
+                }
+                sessions.delete(token);
+                res.setHeader('Set-Cookie', `${cookieName}=; ${cookieAttributes}; Max-Age=0`);
+                respond(res, 200, 'Signed out');
+            } else if (path === '/api/pairing' && req.method === 'GET') {
+                const code = options.pairingCode?.();
+                if (!code) {
+                    respond(res, 503, 'Pairing code is unavailable');
+                    return;
+                }
+                respond(res, 200, JSON.stringify({ manualPairingCode: code }), 'application/json; charset=utf-8');
+            } else if (path === '/api/status' && req.method === 'GET') {
                 respond(res, 200, JSON.stringify(status()), 'application/json; charset=utf-8');
             } else if (path === '/api/devices' && req.method === 'GET') {
                 const text = readFileSync(store.path, 'utf8');
@@ -102,18 +176,11 @@ export async function startWebServer(status: () => BridgeStatus, options: WebOpt
                     respond(res, 403, 'A same-origin JSON request is required');
                     return;
                 }
-                let size = 0;
-                const chunks: Buffer[] = [];
-                for await (const chunk of req) {
-                    const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-                    size += bytes.length;
-                    if (size > MAX_BODY) {
-                        respond(res, 413, 'Configuration is too large');
-                        return;
-                    }
-                    chunks.push(bytes);
+                const text = await readBody(req);
+                if (text === undefined) {
+                    respond(res, 413, 'Configuration is too large');
+                    return;
                 }
-                const text = Buffer.concat(chunks).toString('utf8');
                 let data;
                 try {
                     data = store.parse(text);

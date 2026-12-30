@@ -12,7 +12,7 @@ console.log('Starting Tasmota Matter Bridge...');
 
 const bridge = new TasmotaBridge();
 bridge.start().then(async () => {
-    await startWebServer(() => bridge.status);
+    await startWebServer(() => bridge.status, { pairingCode: () => bridge.pairingCode });
 }).catch((err) => {
     console.error('Failed to start bridge:', err);
     process.exit(1);

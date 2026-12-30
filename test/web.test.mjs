@@ -13,22 +13,41 @@ test('public status and authenticated configuration with validation and conflict
     const path = join(directory, 'devices.json');
     const store = new DeviceConfigStore(path);
     store.load();
-    const server = await startWebServer(status, { host: '127.0.0.1', port: 0, username: 'admin', password: 'secret', store });
+    const server = await startWebServer(status, {
+        host: '127.0.0.1', port: 0, username: 'admin', password: 'secret', store, secureCookie: true,
+        pairingCode: () => '12345678901',
+    });
     const origin = `http://127.0.0.1:${server.address().port}`;
-    const auth = `Basic ${Buffer.from('admin:secret').toString('base64')}`;
+    let cookie = '';
     const get = (url, headers = {}) => fetch(origin + url, { headers });
+    const login = (password, extra = {}) => fetch(origin + '/api/login', {
+        method: 'POST',
+        headers: { Origin: origin, 'Content-Type': 'application/json', ...extra },
+        body: JSON.stringify({ username: 'admin', password }),
+    });
     const put = (body, version, headers = {}) => fetch(origin + '/api/devices', {
         method: 'PUT',
-        headers: { Authorization: auth, Origin: origin, 'Content-Type': 'application/json', 'If-Match': version, ...headers },
+        headers: { Cookie: cookie, Origin: origin, 'Content-Type': 'application/json', 'If-Match': version, ...headers },
         body,
     });
     try {
         assert.deepEqual(await (await get('/api/status')).json(), status());
         assert.equal((await get('/')).status, 200);
-        assert.equal((await get('/editor')).status, 401);
-        assert.equal((await get('/api/devices', { Authorization: 'Basic d3Jvbmc6d3Jvbmc=' })).status, 401);
-        assert.equal((await get('/editor', { Authorization: auth })).status, 200);
-        let response = await get('/api/devices', { Authorization: auth });
+        assert.equal((await fetch(origin + '/editor', { redirect: 'manual' })).status, 303);
+        assert.equal((await get('/api/devices')).status, 401);
+        assert.equal((await get('/api/pairing')).status, 401);
+        assert.equal((await login('wrong')).status, 401);
+        assert.equal((await login('secret', { Origin: 'http://evil.example' })).status, 403);
+        const signedIn = await login('secret');
+        assert.equal(signedIn.status, 200);
+        const setCookie = signedIn.headers.get('set-cookie');
+        assert.match(setCookie, /HttpOnly/);
+        assert.match(setCookie, /SameSite=Strict/);
+        assert.match(setCookie, /; Secure/);
+        cookie = setCookie.split(';')[0];
+        assert.equal((await get('/editor', { Cookie: cookie })).status, 200);
+        assert.deepEqual(await (await get('/api/pairing', { Cookie: cookie })).json(), { manualPairingCode: '12345678901' });
+        let response = await get('/api/devices', { Cookie: cookie });
         const version = response.headers.get('etag');
         assert.deepEqual(await response.json(), { devices: {} });
 
@@ -44,6 +63,10 @@ test('public status and authenticated configuration with validation and conflict
         await writeFile(path, JSON.stringify({ devices: { ABC: { name: 'Lamp' }, DEF: {} } }));
         assert.equal((await put(updated, newVersion)).status, 409);
         assert.ok(JSON.parse(await readFile(path, 'utf8')).devices.DEF);
+        assert.equal((await fetch(origin + '/api/logout', { method: 'POST', headers: { Cookie: cookie, Origin: 'http://evil.example' } })).status, 403);
+        assert.equal((await fetch(origin + '/api/logout', { method: 'POST', headers: { Cookie: cookie, Origin: origin } })).status, 200);
+        assert.equal((await get('/api/devices', { Cookie: cookie })).status, 401);
+        assert.equal((await get('/api/pairing', { Cookie: cookie })).status, 401);
     } finally {
         await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
         await rm(directory, { recursive: true, force: true });
@@ -57,6 +80,7 @@ test('editing is disabled without credentials and incomplete credentials are rej
         assert.equal((await fetch(origin + '/api/status')).status, 200);
         assert.equal((await fetch(origin + '/editor')).status, 503);
         assert.equal((await fetch(origin + '/api/devices')).status, 503);
+        assert.equal((await fetch(origin + '/api/pairing')).status, 503);
         await assert.rejects(startWebServer(status, { port: 0, username: 'admin', password: '' }), /Set both/);
     } finally {
         await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
