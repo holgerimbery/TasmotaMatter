@@ -13,9 +13,11 @@ test('public status and authenticated configuration with validation and conflict
     const path = join(directory, 'devices.json');
     const store = new DeviceConfigStore(path);
     store.load();
+    let qrCode = 'MT:Y.K9042C00KA0648G00';
     const server = await startWebServer(status, {
         host: '127.0.0.1', port: 0, username: 'admin', password: 'secret', store, secureCookie: true,
         pairingCode: () => '12345678901',
+        qrPairingCode: () => qrCode,
     });
     const origin = `http://127.0.0.1:${server.address().port}`;
     let cookie = '';
@@ -36,6 +38,7 @@ test('public status and authenticated configuration with validation and conflict
         assert.equal((await fetch(origin + '/editor', { redirect: 'manual' })).status, 303);
         assert.equal((await get('/api/devices')).status, 401);
         assert.equal((await get('/api/pairing')).status, 401);
+        assert.equal((await get('/api/pairing/qr')).status, 401);
         assert.equal((await login('wrong')).status, 401);
         assert.equal((await login('secret', { Origin: 'http://evil.example' })).status, 403);
         const signedIn = await login('secret');
@@ -47,6 +50,13 @@ test('public status and authenticated configuration with validation and conflict
         cookie = setCookie.split(';')[0];
         assert.equal((await get('/editor', { Cookie: cookie })).status, 200);
         assert.deepEqual(await (await get('/api/pairing', { Cookie: cookie })).json(), { manualPairingCode: '12345678901' });
+        const qr = await get('/api/pairing/qr', { Cookie: cookie });
+        assert.equal(qr.status, 200);
+        assert.equal(qr.headers.get('content-type'), 'image/png');
+        assert.equal(qr.headers.get('cache-control'), 'no-store');
+        assert.deepEqual([...new Uint8Array(await qr.arrayBuffer()).slice(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10]);
+        qrCode = undefined;
+        assert.equal((await get('/api/pairing/qr', { Cookie: cookie })).status, 503);
         let response = await get('/api/devices', { Cookie: cookie });
         const version = response.headers.get('etag');
         assert.deepEqual(await response.json(), { devices: {} });
@@ -67,6 +77,7 @@ test('public status and authenticated configuration with validation and conflict
         assert.equal((await fetch(origin + '/api/logout', { method: 'POST', headers: { Cookie: cookie, Origin: origin } })).status, 200);
         assert.equal((await get('/api/devices', { Cookie: cookie })).status, 401);
         assert.equal((await get('/api/pairing', { Cookie: cookie })).status, 401);
+        assert.equal((await get('/api/pairing/qr', { Cookie: cookie })).status, 401);
     } finally {
         await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
         await rm(directory, { recursive: true, force: true });
@@ -81,6 +92,7 @@ test('editing is disabled without credentials and incomplete credentials are rej
         assert.equal((await fetch(origin + '/editor')).status, 503);
         assert.equal((await fetch(origin + '/api/devices')).status, 503);
         assert.equal((await fetch(origin + '/api/pairing')).status, 503);
+        assert.equal((await fetch(origin + '/api/pairing/qr')).status, 503);
         await assert.rejects(startWebServer(status, { port: 0, username: 'admin', password: '' }), /Set both/);
     } finally {
         await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));

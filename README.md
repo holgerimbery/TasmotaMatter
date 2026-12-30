@@ -206,7 +206,7 @@ npm start
 ### Web interface
 
 Open `http://<bridge-host-ip>:8080` on your network, or `http://127.0.0.1:8080`
-on the bridge host. The overview is public; device editing and the Matter manual pairing code require
+on the bridge host. The overview is public; device editing and the Matter pairing QR and manual codes require
 signing in with both settings in `.env`:
 
 ```env
@@ -238,7 +238,7 @@ provides.
 
 ### Pairing
 
-1. On startup, the application displays a **QR code** and a numeric pairing code in the terminal.
+1. On startup, the application displays a **QR code** and a numeric pairing code in the terminal. Both are also available on the signed-in device management page.
 2. Open your Matter controller app, such as Apple Home on iOS.
 3. Choose **Add Accessory** (or the equivalent option) and scan the QR code.
 4. Once commissioned, the supported Tasmota devices become available as bridged Matter accessories.

@@ -47,6 +47,10 @@ export class TasmotaBridge {
         return this.server?.state.commissioning.pairingCodes.manualPairingCode;
     }
 
+    get qrPairingCode() {
+        return this.server?.state.commissioning.pairingCodes.qrPairingCode;
+    }
+
     constructor() { }
 
     async start() {
