@@ -45,11 +45,6 @@ Matter relies on mDNS discovery and IPv6 connectivity. For this reason, the cont
 
 Docker Desktop on Windows or macOS does not offer equivalent LAN multicast behavior through host networking. On those systems, use a Linux host for Docker deployment or run the Node.js application directly.
 
-**Upgrading an existing installation?** Before running the new Compose configuration,
-follow [Migrating an existing Matter volume](#migrating-an-existing-matter-volume).
-The new volume name is different, and starting without migrating it would make the bridge
-appear unpaired.
-
 1. Copy the repository and create a `.env` file from the example if you do not already have one:
    ```bash
    cp -n .env.example .env
@@ -79,8 +74,8 @@ The host must allow UDP 5353 (mDNS) and UDP 5540 (Matter). Check the firewall an
 
 From the repository directory, check the active branch and any local changes before pulling the latest version and rebuilding:
 
-**Before the first update to the `tasmotamatter` volume**, pull the changes without
-starting Compose and complete the migration below. The command below is for later updates.
+Before starting, ensure the configured `tasmotamatter` volume contains your existing
+Matter pairing data; an empty volume will make the bridge appear unpaired.
 
 ```bash
 cd ~/tasmota_to_matter
@@ -89,7 +84,7 @@ git pull --ff-only && docker compose up -d --build
 docker compose logs -f tasmotamatter
 ```
 
-`git pull` updates the current branch from its configured upstream. If it fails, resolve local changes or branch divergence before rebuilding. Docker Compose recreates the container when necessary. If this is your first update from the old `bridge` service and `matter-data` volume, use the migration procedure below before starting the new service.
+`git pull` updates the current branch from its configured upstream. If it fails, resolve local changes or branch divergence before rebuilding. Docker Compose recreates the container when necessary.
 
 Two locations hold data that should survive updates:
 
@@ -101,47 +96,6 @@ a fixed name independent of the Compose project name. Because `config/devices.js
 ignored by Git, back it up separately.
 
 **Do not use `docker compose down -v` unless you deliberately want to remove the Matter volume and reset pairing.** Deleting the host `config` directory also removes the device configuration file. Back up both locations separately and protect the backups: Matter storage contains sensitive commissioning information.
-
-### Migrating an existing Matter volume
-
-The old Compose service was named `bridge` and used a project-prefixed volume ending in
-`_matter-data` (for example, `tasmotamatter_matter-data`). The new service uses the
-volume `tasmotamatter`. **Do not start the new service before copying your old volume.**
-The host `config` directory is unchanged.
-
-1. Back up the existing Matter volume and `config/devices.json`. Identify the old container
-   and volume with `docker ps -a` and `docker volume ls`. If more than one exists, verify
-   which one belongs to your installation before proceeding.
-2. Stop the old container, replacing the example name if yours differs:
-   ```bash
-   docker stop tasmotamatter-bridge-1
-   ```
-   If a stopped container already has the name `tasmotamatter`, rename it before creating
-   the new one, for example `docker rename tasmotamatter tasmotamatter-old`.
-3. If `docker volume inspect tasmotamatter` succeeds, **stop here**: the target already
-   exists and may contain data. Inspect and back it up before deciding how to proceed.
-4. From the repository directory, set `OLD_VOLUME` to the verified old volume name.
-   The following commands refuse to copy if the target already exists, verify the old
-   volume, create the new container without starting it, then copy the data:
-   ```bash
-   OLD_VOLUME=tasmotamatter_matter-data
-   if docker volume inspect tasmotamatter >/dev/null 2>&1; then
-     echo "Target volume already exists; inspect it before proceeding."
-   else
-     docker volume inspect "$OLD_VOLUME" >/dev/null &&
-       docker compose build tasmotamatter &&
-       docker compose create tasmotamatter &&
-       docker run --rm --user 0 --entrypoint /bin/sh \
-         --mount "type=volume,source=$OLD_VOLUME,target=/old,readonly" \
-         --mount type=volume,source=tasmotamatter,target=/new \
-         tasmotamatter -c 'cp -a /old/. /new/'
-   fi
-   ```
-   Use the actual old volume name from step 1. Stop if any command fails; do not start
-   the new bridge with an incomplete copy.
-5. Start with `docker compose up -d` and verify the existing pairing and device settings.
-   Keep the old stopped container, volume, and backups until you have confirmed everything
-   works. Compose may report the stopped old `bridge` container as an orphan.
 
 ### Run the image without Compose
 
@@ -158,7 +112,7 @@ docker run -d --name tasmotamatter \
 docker logs -f tasmotamatter
 ```
 
-Create `.env` as described above and set the broker address and web credentials there. MQTT credentials are optional. Docker environment variables can be inspected by users with access to the Docker daemon. Preserve the named volume when replacing or updating the container. The `docker run` and Compose examples use the same volume; stop one before running the other, since they share the container name, volume, and Matter host port. If you previously used `tasmota-matter-data`, migrate it using the procedure above and set `OLD_VOLUME=tasmota-matter-data`.
+Create `.env` as described above and set the broker address and web credentials there. MQTT credentials are optional. Docker environment variables can be inspected by users with access to the Docker daemon. Preserve the named volume when replacing or updating the container. The `docker run` and Compose examples use the same volume; stop one before running the other, since they share the container name, volume, and Matter host port.
 
 ## Node.js installation
 
