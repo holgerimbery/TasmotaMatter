@@ -9,6 +9,7 @@ A Node.js bridge that exposes Tasmota devices (via MQTT) to the Matter ecosystem
 - **Matter Support**: Exposes devices as Matter lights, dimmable lights or outlets.
 - **Local Control**: Runs entirely locally using MQTT.
 - **State Synchronization**: Tracks the first Tasmota power channel from MQTT status and telemetry.
+- **Web interface**: View bridge status and edit device configuration with authentication.
 
 ## Prerequisites
 - **Node.js**: Version 18 or higher (v20 recommended).
@@ -125,6 +126,31 @@ Start the bridge:
 ```bash
 npm start
 ```
+
+### Web interface
+
+Open `http://127.0.0.1:8080` on the bridge host. The overview is public; device
+editing requires both settings in `.env`:
+
+```env
+WEB_USERNAME=your-username
+WEB_PASSWORD=your-strong-password
+# WEB_HOST=127.0.0.1
+# WEB_PORT=8080
+```
+
+Recreate the container (`docker compose up -d`) after changing `.env`. Without both
+credentials, editing is disabled. The editor validates the JSON and rejects a save if
+the file changed since it was loaded; reload before retrying. Restart the bridge after
+saving (`docker compose restart bridge`) to apply device changes.
+
+The interface listens only on the host's loopback address by default. To access it from
+another device, set `WEB_HOST=0.0.0.0` and restrict access with a firewall. HTTP Basic
+authentication does **not** encrypt credentials or configuration: use a trusted network
+and an HTTPS reverse proxy for remote access, and never expose the HTTP port directly to
+the internet. Anyone who can reach the interface can see bridge status. Docker environment
+variables are visible to users with access to the Docker daemon; protect `.env` and use a
+strong unique password.
 
 ### Pairing
 1.  When started, the application will display a **QR Code** and a textual pairing code in the terminal.

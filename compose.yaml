@@ -7,6 +7,10 @@ services:
       MQTT_BROKER_URL: ${MQTT_BROKER_URL:-mqtt://127.0.0.1}
       MQTT_USERNAME: ${MQTT_USERNAME:-}
       MQTT_PASSWORD: ${MQTT_PASSWORD:-}
+      WEB_HOST: ${WEB_HOST:-127.0.0.1}
+      WEB_PORT: ${WEB_PORT:-8080}
+      WEB_USERNAME: ${WEB_USERNAME:-}
+      WEB_PASSWORD: ${WEB_PASSWORD:-}
     volumes:
       - matter-data:/home/node/.matter
       - ./config:/app/config

@@ -9,9 +9,24 @@ import { BridgedDeviceBasicInformationServer } from '@matter/node/behaviors/brid
 import { TasmotaManager, TasmotaDevice } from './tasmota.js';
 import { TasmotaMqttClient } from './mqtt.js';
 
+export const BRIDGE_NAME = 'Tasmota Matter Bridge';
+export const BRIDGE_VENDOR = 'Antigravity';
+export const MATTER_PORT = 5540;
+
 export class TasmotaBridge {
     private server: ServerNode | undefined;
     private aggregator: Endpoint<typeof AggregatorEndpoint> | undefined;
+    private mqttClient: TasmotaMqttClient | undefined;
+
+    get status() {
+        return {
+            name: BRIDGE_NAME,
+            vendor: BRIDGE_VENDOR,
+            matterPort: MATTER_PORT,
+            mqttConnected: this.mqttClient?.connected ?? false,
+            uptimeSeconds: Math.floor(process.uptime()),
+        };
+    }
 
     constructor() { }
 
@@ -23,14 +38,14 @@ export class TasmotaBridge {
         this.server = await ServerNode.create({
             id: 'tasmota-bridge',
             network: {
-                port: 5540,
+                port: MATTER_PORT,
             },
             productDescription: {
-                name: 'Tasmota Matter Bridge',
+                name: BRIDGE_NAME,
                 deviceType: 0x000e, // Aggregator
             },
             basicInformation: {
-                vendorName: 'Antigravity',
+                vendorName: BRIDGE_VENDOR,
                 vendorId: 0xFFF1,
                 productName: 'Tasmota Bridge',
                 productId: 0x8000,
@@ -42,6 +57,7 @@ export class TasmotaBridge {
         await this.server.add(this.aggregator);
 
         const mqttClient = new TasmotaMqttClient();
+        this.mqttClient = mqttClient;
         const manager = new TasmotaManager(mqttClient, store);
 
         manager.on('device', (device: TasmotaDevice) => {

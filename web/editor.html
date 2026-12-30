@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Device configuration · TasmotaMatter</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <div class="shell">
+    <header>
+      <a class="brand" href="/"><span class="brand-icon">T</span><span>Tasmota<span class="accent">Matter</span></span></a>
+      <button id="theme" class="theme" type="button" aria-label="Toggle light and dark mode">◐ <span>Theme</span></button>
+    </header>
+    <main>
+      <a class="back" href="/">← Bridge overview</a>
+      <div class="eyebrow">DEVICE MANAGEMENT</div>
+      <h1>Make your devices <span class="accent">feel at home.</span></h1>
+      <p class="lead">Edit your device configuration below. Changes are validated before saving.</p>
+      <section class="panel">
+        <div class="panel-heading"><div><h2>devices.json</h2><p>Device IDs are Tasmota MAC addresses.</p></div><span class="badge">Protected</span></div>
+        <label for="devices">Device configuration (JSON)</label>
+        <textarea id="devices" spellcheck="false" disabled></textarea>
+        <p class="hint">Set <code>name</code>, <code>type</code> (light, dimmer, outlet) and <code>exclude</code> for each device. Restart the bridge after saving to apply changes.</p>
+        <div class="actions"><button id="save" class="button" type="button" disabled>Save changes</button><button id="reload" class="secondary" type="button">Reload</button></div>
+        <p id="editor-message" class="message" role="status" aria-live="polite"></p>
+      </section>
+    </main>
+    <footer>TasmotaMatter <span>·</span> Running locally</footer>
+  </div>
+</body>
+</html>

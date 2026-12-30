@@ -56,7 +56,7 @@ export class DeviceConfigStore {
         };
     }
 
-    private read(): DevicesFile | undefined {
+    read(): DevicesFile | undefined {
         let text: string;
         try {
             text = readFileSync(this.path, 'utf8');
@@ -65,6 +65,10 @@ export class DeviceConfigStore {
             throw error;
         }
 
+        return this.parse(text);
+    }
+
+    parse(text: string): DevicesFile {
         const fail = (reason: string): never => {
             throw new Error(`Invalid device configuration ${this.path}: ${reason}`);
         };
@@ -96,7 +100,7 @@ export class DeviceConfigStore {
         return data as unknown as DevicesFile;
     }
 
-    private write(data: DevicesFile) {
+    write(data: DevicesFile) {
         mkdirSync(dirname(this.path), { recursive: true });
         const temporary = `${this.path}.tmp`;
         writeFileSync(temporary, `${JSON.stringify(data, null, 2)}\n`);

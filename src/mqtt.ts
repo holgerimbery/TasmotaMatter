@@ -8,6 +8,10 @@ dotenv.config();
 export class TasmotaMqttClient extends EventEmitter {
     private client: mqtt.MqttClient;
 
+    get connected() {
+        return this.client.connected;
+    }
+
     constructor() {
         super();
         const brokerUrl = process.env.MQTT_BROKER_URL || 'mqtt://localhost';

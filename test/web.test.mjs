@@ -1,0 +1,64 @@
+import { strict as assert } from 'node:assert';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { DeviceConfigStore } from '../dist/config.js';
+import { startWebServer } from '../dist/web.js';
+
+const status = () => ({ name: 'Bridge', vendor: 'Vendor', matterPort: 5540, mqttConnected: true, uptimeSeconds: 30 });
+
+test('public status and authenticated configuration with validation and conflict protection', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'tasmota-web-test-'));
+    const path = join(directory, 'devices.json');
+    const store = new DeviceConfigStore(path);
+    store.load();
+    const server = await startWebServer(status, { port: 0, username: 'admin', password: 'secret', store });
+    const origin = `http://127.0.0.1:${server.address().port}`;
+    const auth = `Basic ${Buffer.from('admin:secret').toString('base64')}`;
+    const get = (url, headers = {}) => fetch(origin + url, { headers });
+    const put = (body, version, headers = {}) => fetch(origin + '/api/devices', {
+        method: 'PUT',
+        headers: { Authorization: auth, Origin: origin, 'Content-Type': 'application/json', 'If-Match': version, ...headers },
+        body,
+    });
+    try {
+        assert.deepEqual(await (await get('/api/status')).json(), status());
+        assert.equal((await get('/')).status, 200);
+        assert.equal((await get('/editor')).status, 401);
+        assert.equal((await get('/api/devices', { Authorization: 'Basic d3Jvbmc6d3Jvbmc=' })).status, 401);
+        assert.equal((await get('/editor', { Authorization: auth })).status, 200);
+        let response = await get('/api/devices', { Authorization: auth });
+        const version = response.headers.get('etag');
+        assert.deepEqual(await response.json(), { devices: {} });
+
+        assert.equal((await put('{"devices":{}}', version, { Origin: 'http://evil.example' })).status, 403);
+        assert.equal((await put('{"devices":{"ABC":{"type":"fan"}}}', version)).status, 400);
+        assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), { devices: {} });
+
+        const updated = JSON.stringify({ devices: { ABC: { name: 'Lamp', type: 'light', exclude: false } } });
+        response = await put(updated, version);
+        assert.equal(response.status, 200);
+        assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), JSON.parse(updated));
+        const newVersion = response.headers.get('etag');
+        await writeFile(path, JSON.stringify({ devices: { ABC: { name: 'Lamp' }, DEF: {} } }));
+        assert.equal((await put(updated, newVersion)).status, 409);
+        assert.ok(JSON.parse(await readFile(path, 'utf8')).devices.DEF);
+    } finally {
+        await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+        await rm(directory, { recursive: true, force: true });
+    }
+});
+
+test('editing is disabled without credentials and incomplete credentials are rejected', async () => {
+    const server = await startWebServer(status, { port: 0, username: '', password: '' });
+    try {
+        const origin = `http://127.0.0.1:${server.address().port}`;
+        assert.equal((await fetch(origin + '/api/status')).status, 200);
+        assert.equal((await fetch(origin + '/editor')).status, 503);
+        assert.equal((await fetch(origin + '/api/devices')).status, 503);
+        await assert.rejects(startWebServer(status, { port: 0, username: 'admin', password: '' }), /Set both/);
+    } finally {
+        await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    }
+});
