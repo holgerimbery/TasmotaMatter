@@ -20,6 +20,8 @@ test('bridged devices expose names and synchronize power in both directions', as
     const options = bridgeOptions();
     assert.equal(options.productDescription.name, 'TasmotaMatter');
     assert.equal(options.basicInformation.productName, 'TasmotaMatter');
+    assert.equal(options.basicInformation.vendorName, 'Holger Imbery');
+    assert.equal(new TasmotaBridge().status.vendor, 'Holger Imbery');
 
     let node;
     try {
