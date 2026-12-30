@@ -30,6 +30,18 @@ export function bridgeOptions() {
 export class TasmotaBridge {
     private server: ServerNode | undefined;
     private aggregator: Endpoint<typeof AggregatorEndpoint> | undefined;
+    private mqttClient: TasmotaMqttClient | undefined;
+
+    get status() {
+        const options = bridgeOptions();
+        return {
+            name: options.productDescription.name,
+            vendor: options.basicInformation.vendorName,
+            matterPort: options.network.port,
+            mqttConnected: this.mqttClient?.connected ?? false,
+            uptimeSeconds: Math.floor(process.uptime()),
+        };
+    }
 
     constructor() { }
 
@@ -44,6 +56,7 @@ export class TasmotaBridge {
         await this.server.add(this.aggregator);
 
         const mqttClient = new TasmotaMqttClient();
+        this.mqttClient = mqttClient;
         const manager = new TasmotaManager(mqttClient, store);
 
         manager.on('device', (device: TasmotaDevice) => {

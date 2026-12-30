@@ -15,6 +15,7 @@ The project was inspired by [benfollis/tasmota_to_matter](https://github.com/ben
 - **Matter bridge metadata:** Advertises bridged-device names and identifiers through the appropriate Matter clusters and uses an aggregator topology.
 - **Docker support:** Includes a non-root container, Linux Docker Compose configuration, and persistent storage for Matter commissioning data.
 - **Command-forwarding tests:** Includes tests covering the forwarding of Matter commands to Tasmota.
+- **Web interface:** Displays bridge status and offers authenticated device configuration editing.
 
 ## Prerequisites
 
@@ -31,13 +32,19 @@ Matter relies on mDNS discovery and IPv6 connectivity. For this reason, the cont
 
 Docker Desktop on Windows or macOS does not offer equivalent LAN multicast behavior through host networking. On those systems, use a Linux host for Docker deployment or run the Node.js application directly.
 
-1. Copy the repository and create a `.env` file:
+1. Copy the repository and create a `.env` file from the example if you do not already have one:
+   ```bash
+   cp -n .env.example .env
+   ```
+   Edit `.env` to set the broker address and your own web credentials:
    ```env
    MQTT_BROKER_URL=mqtt://192.168.1.10
    # MQTT_USERNAME=user
    # MQTT_PASSWORD=pass
+   WEB_USERNAME=your-username
+   WEB_PASSWORD=your-strong-password
    ```
-   Use an MQTT broker address reachable from the Docker host. The default is `mqtt://127.0.0.1`, which refers to the host when using host networking.
+   Use an MQTT broker address reachable from the Docker host. The default is `mqtt://127.0.0.1`, which refers to the host when using host networking. Replace both web credential placeholders with your own values. Editing is disabled when both are empty; setting only one prevents startup.
 2. Start the bridge and view the pairing code:
    ```bash
    docker compose up -d --build
@@ -79,13 +86,12 @@ docker run -d --name tasmota-matter-bridge \
   --network host --restart unless-stopped \
   -v tasmota-matter-data:/home/node/.matter \
   -v "$PWD/config:/app/config" \
-  -e MQTT_BROKER_URL=mqtt://192.168.1.10 \
-  -e MQTT_USERNAME -e MQTT_PASSWORD \
+  --env-file .env \
   tasmota-matter-bridge
 docker logs -f tasmota-matter-bridge
 ```
 
-Replace the broker address with your own. If authentication is required, export `MQTT_USERNAME` and `MQTT_PASSWORD` in the shell; otherwise, omit both `-e` options. Be aware that Docker environment variables can be inspected by users with access to the Docker daemon. Preserve the named volume when replacing or updating the container.
+Create `.env` as described above and set the broker address and web credentials there. MQTT credentials are optional. Docker environment variables can be inspected by users with access to the Docker daemon. Preserve the named volume when replacing or updating the container.
 
 ## Node.js installation
 
@@ -101,7 +107,7 @@ If you prefer to run the bridge without Docker:
 ## Configuration
 
 1. **Environment variables:**
-   Create a `.env` file in the repository root if you need to override the defaults:
+   Create a `.env` file in the repository root, using `.env.example` as a starting point. Set the web credentials to enable device editing:
     ```env
     # Default: mqtt://localhost
     MQTT_BROKER_URL=mqtt://192.168.1.10
@@ -109,6 +115,9 @@ If you prefer to run the bridge without Docker:
     # Optional credentials
     # MQTT_USERNAME=user
     # MQTT_PASSWORD=pass
+
+    WEB_USERNAME=your-username
+    WEB_PASSWORD=your-strong-password
     ```
 
 2. **Tasmota configuration:**
@@ -125,6 +134,32 @@ Start the bridge:
 ```bash
 npm start
 ```
+
+### Web interface
+
+Open `http://127.0.0.1:8080` on the bridge host. The overview is public; device
+editing requires both settings in `.env`:
+
+```env
+WEB_USERNAME=your-username
+WEB_PASSWORD=your-strong-password
+# WEB_HOST=127.0.0.1
+# WEB_PORT=8080
+```
+
+Recreate the container (`docker compose up -d`) after changing `.env`. Editing is
+disabled when both credentials are empty; setting only one prevents startup.
+The editor validates the JSON and rejects a save if
+the file changed since it was loaded; reload before retrying. Restart the bridge after
+saving (`docker compose restart bridge`) to apply device changes.
+
+The interface listens only on the host's loopback address by default. To access it from
+another device, set `WEB_HOST=0.0.0.0` and restrict access with a firewall. HTTP Basic
+authentication does **not** encrypt credentials or configuration: use a trusted network
+and an HTTPS reverse proxy for remote access, and never expose the HTTP port directly to
+the internet. Anyone who can reach the interface can see bridge status. Docker environment
+variables are visible to users with access to the Docker daemon; protect `.env` and use a
+strong unique password.
 
 ### Pairing
 

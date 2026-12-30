@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bridge overview · TasmotaMatter</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <div class="shell">
+    <header>
+      <a class="brand" href="/"><span class="brand-icon">T</span><span>Tasmota<span class="accent">Matter</span></span></a>
+      <button id="theme" class="theme" type="button" aria-label="Toggle light and dark mode">◐ <span>Theme</span></button>
+    </header>
+    <main>
+      <div class="eyebrow"><span class="dot"></span> LOCAL BRIDGE</div>
+      <h1>Your connected home,<br><span class="accent">all in one place.</span></h1>
+      <p class="lead">A simple overview of your Tasmota Matter bridge.</p>
+      <section class="panel" aria-labelledby="overview-title">
+        <div class="panel-heading"><div><h2 id="overview-title">Bridge overview</h2><p>Current bridge information</p></div><span class="badge">Live</span></div>
+        <div class="stats">
+          <div class="stat"><span>Bridge name</span><strong id="bridge-name">Loading…</strong></div>
+          <div class="stat"><span>Vendor</span><strong id="vendor">—</strong></div>
+          <div class="stat"><span>MQTT connection</span><strong id="mqtt">—</strong></div>
+          <div class="stat"><span>Matter port</span><strong id="port">—</strong></div>
+          <div class="stat"><span>Uptime</span><strong id="uptime">—</strong></div>
+        </div>
+        <p id="status-message" class="message" role="status"></p>
+      </section>
+      <section class="panel manage">
+        <div><div class="eyebrow">YOUR DEVICES</div><h2>Make it yours.</h2><p>Update device names, types and visibility in your configuration.</p></div>
+        <a class="button" href="/editor">Manage devices <span aria-hidden="true">→</span></a>
+      </section>
+    </main>
+    <footer>TasmotaMatter <span>·</span> Running locally</footer>
+  </div>
+</body>
+</html>
