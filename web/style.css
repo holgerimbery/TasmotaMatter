@@ -20,7 +20,11 @@ body { margin: 0; color: var(--text); background: radial-gradient(ellipse at 85%
 header { height: 84px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border); }
 a { color: inherit; }
 .brand { display: flex; align-items: center; gap: 10px; text-decoration: none; font-weight: 800; letter-spacing: -.04em; font-size: 19px; }
-.brand-icon { display: grid; place-items: center; border-radius: 12px; width: 36px; height: 36px; color: white; background: linear-gradient(140deg, #5c9aff, #2558d7); box-shadow: 0 6px 15px #2867e94a; }
+.brand-mark { width: 30px; height: 30px; display: grid; grid-template-columns: repeat(2, 1fr); gap: 3px; transform: rotate(-8deg); flex: none; }
+.brand-mark span { display: block; border-radius: 2px; background: #79a8ff; }
+.brand-mark span:nth-child(2) { background: #4a79e3; }
+.brand-mark span:nth-child(3) { background: #a9c8ff; }
+.brand-mark span:nth-child(4) { background: #5b8ef1; }
 .accent { color: var(--blue); }
 button, textarea { font: inherit; }
 input { font: inherit; display: block; width: min(100%, 440px); color: var(--text); background: var(--background); border: 1px solid var(--border); border-radius: 10px; padding: 12px; }
@@ -65,4 +69,9 @@ footer span { padding: 0 5px; }
   main { padding-top: 50px; }
   .panel { padding: 20px; }
   .manage { align-items: flex-start; flex-direction: column; }
+}
+@media (max-width: 400px) {
+  .brand { font-size: 16px; gap: 8px; }
+  .theme span { display: none; }
+  .theme, .secondary { padding: 10px; }
 }
