@@ -14,6 +14,16 @@ export interface TasmotaDeviceConfig {
     powerStates: [string, string];
 }
 
+export interface DiscoveryRecord {
+    id: string;
+    name: string;
+    ip: string;
+    matter: 'excluded' | 'pending' | 'exposed' | 'failed';
+    appliedName?: string;
+    appliedType?: DeviceType;
+    appliedExclude?: boolean;
+}
+
 export class TasmotaDevice extends EventEmitter {
     public onOff: boolean | undefined;
     /** Brightness in percent, as reported by Tasmota. */
@@ -98,6 +108,17 @@ export class TasmotaManager extends EventEmitter {
 
     private excluded = new Set<string>();
 
+    private inventory = new Map<string, DiscoveryRecord>();
+
+    get discoveries(): DiscoveryRecord[] {
+        return [...this.inventory.values()].map(record => ({ ...record }));
+    }
+
+    setMatterState(id: string, matter: DiscoveryRecord['matter']) {
+        const record = this.inventory.get(id);
+        if (record) record.matter = matter;
+    }
+
     constructor(private mqtt: TasmotaMqttClient, private store?: DeviceConfigStore) {
         super();
         this.mqtt.on('message', (topic: string, message: string) => {
@@ -132,10 +153,18 @@ export class TasmotaManager extends EventEmitter {
             console.error(`Invalid discovery configuration on ${topic}: missing MAC, topic or full topic`);
             return;
         }
-        if (this.devices.has(value.mac) || this.excluded.has(value.mac)) return;
         const names = Array.isArray(value.fn) ? value.fn : [];
         const friendlyName = typeof names[0] === 'string' && names[0] ? names[0] :
             typeof value.dn === 'string' && value.dn ? value.dn : value.t;
+        const previous = this.inventory.get(value.mac);
+        this.inventory.set(value.mac, {
+            id: value.mac, name: friendlyName,
+            ip: typeof value.ip === 'string' ? value.ip : '',
+            matter: previous?.matter ?? 'pending',
+            appliedName: previous?.appliedName, appliedType: previous?.appliedType,
+            appliedExclude: previous?.appliedExclude,
+        });
+        if (this.devices.has(value.mac) || this.excluded.has(value.mac)) return;
         const prefixes = Array.isArray(value.tp) && value.tp.length >= 3 &&
             value.tp.slice(0, 3).every((part: unknown) => typeof part === 'string' && part)
             ? value.tp.slice(0, 3) as [string, string, string] : ['cmnd', 'stat', 'tele'] as [string, string, string];
@@ -150,7 +179,12 @@ export class TasmotaManager extends EventEmitter {
             console.error(`Skipping ${friendlyName} (${value.mac}):`, error);
             return;
         }
+        const record = this.inventory.get(value.mac)!;
+        record.appliedName = settings.name;
+        record.appliedType = settings.type;
+        record.appliedExclude = settings.exclude;
         if (settings.exclude) {
+            this.setMatterState(value.mac, 'excluded');
             console.log(`Excluding Tasmota device: ${settings.name} (${value.mac})`);
             this.excluded.add(value.mac);
             return;

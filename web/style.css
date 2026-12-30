@@ -77,3 +77,9 @@ footer span { padding: 0 5px; }
   .theme span { display: none; }
   .theme, .secondary { padding: 10px; }
 }
+/* The preview table stays usable on narrow screens. */
+.admin-table-wrap { overflow-x: auto; }
+.admin-table { width: 100%; border-collapse: collapse; text-align: left; }
+.admin-table th, .admin-table td { padding: .65rem; border-bottom: 1px solid #8885; vertical-align: top; }
+#edit-panel label { display: block; margin-top: 1rem; }
+#preview { white-space: pre-wrap; overflow-wrap: anywhere; }

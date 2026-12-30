@@ -1,0 +1,193 @@
+'use strict';
+
+const $ = id => document.getElementById(id);
+let config;
+let revision;
+let inventory;
+let selected;
+let draft;
+let editRevision;
+let editConfig;
+let scanController;
+
+const normalize = id => id.replace(/[:-]/g, '').toUpperCase();
+const message = (id, text) => { $(id).textContent = text; };
+
+async function request(url, options = {}) {
+    const response = await fetch(url, options);
+    if (!response.ok) throw new Error(await response.text());
+    return response;
+}
+
+function rows() {
+    const result = new Map();
+    for (const [key, settings] of Object.entries(config.devices)) {
+        const id = normalize(key);
+        result.set(id, { id, settings });
+    }
+    for (const item of inventory.discoveries) {
+        const id = normalize(item.id);
+        const row = result.get(id) || { id, settings: {} };
+        row.discovery = item;
+        result.set(id, row);
+    }
+    for (const item of inventory.lan) {
+        const row = result.get(item.id) || { id: item.id, settings: {} };
+        row.lan = item;
+        result.set(item.id, row);
+    }
+    return [...result.values()];
+}
+
+function addCell(tr, text) {
+    const cell = document.createElement('td');
+    cell.textContent = text;
+    tr.append(cell);
+    return cell;
+}
+
+function render() {
+    $('devices').replaceChildren();
+    const query = $('search').value.toLowerCase();
+    const devices = rows().filter(row => [row.id, row.settings.name, row.lan?.name, row.discovery?.name,
+        row.lan?.ip, row.discovery?.ip].some(value => value?.toLowerCase().includes(query)));
+    for (const row of devices) {
+        const tr = document.createElement('tr');
+        const name = row.settings.name || row.lan?.name || row.discovery?.name || row.id;
+        const deviceName = row.lan?.name || row.discovery?.name;
+        addCell(tr, deviceName && name !== deviceName ? `${name} (device: ${deviceName})` : name);
+        const ip = row.lan?.ip || row.discovery?.ip || '';
+        addCell(tr, ip || 'Unknown');
+        addCell(tr, row.discovery ? (inventory.mqttConnected ? 'Discovery received; current state unknown' :
+            'Broker disconnected; last discovery') : 'Unknown');
+        let matter = row.discovery?.matter || 'Not confirmed';
+        const discovery = row.discovery;
+        if (discovery && ((row.settings.name ?? discovery.name) !== discovery.appliedName ||
+            (row.settings.type || 'light') !== discovery.appliedType ||
+            (row.settings.exclude || false) !== discovery.appliedExclude)) matter += ' · changes pending restart';
+        addCell(tr, matter);
+        addCell(tr, row.lan ? `${row.lan.version} (scanned ${new Date(row.lan.seenAt).toLocaleString()})` : 'Unknown');
+        const linkCell = addCell(tr, '');
+        if (row.lan) {
+            const link = document.createElement('a');
+            link.href = `http://${row.lan.ip}/`;
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer';
+            link.textContent = 'Open';
+            linkCell.append(link);
+        } else linkCell.textContent = 'Scan to verify';
+        const action = addCell(tr, '');
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'secondary';
+        button.textContent = 'Edit';
+        button.addEventListener('click', () => edit(row));
+        action.append(button);
+        $('devices').append(tr);
+    }
+    message('list-message', devices.length ? `${devices.length} device(s).` : 'No devices found.');
+}
+
+async function refresh() {
+    const [configResponse, inventoryResponse] = await Promise.all([
+        request('/api/devices'), request('/api/admin/inventory'),
+    ]);
+    revision = configResponse.headers.get('etag');
+    config = await configResponse.json();
+    inventory = await inventoryResponse.json();
+    render();
+}
+
+function edit(row) {
+    selected = row;
+    editRevision = revision;
+    editConfig = structuredClone(config);
+    $('edit-panel').hidden = false;
+    $('confirmation').hidden = true;
+    $('edit-form').hidden = false;
+    $('edit-details').textContent = `${row.id}${row.lan ? ` · Last LAN scan: ${row.lan.seenAt}` : ' · Scan the device before changing its name.'}`;
+    $('device-name').value = row.settings.name || row.lan?.name || row.discovery?.name || '';
+    $('device-type').value = row.settings.type || 'light';
+    $('device-included').checked = !row.settings.exclude;
+    message('edit-message', '');
+    $('edit-panel').scrollIntoView({ behavior: 'smooth' });
+}
+
+$('scan-form').addEventListener('submit', async event => {
+    event.preventDefault();
+    scanController = new AbortController();
+    $('scan-form').querySelector('[type=submit]').disabled = true;
+    $('cancel-scan').hidden = false;
+    message('scan-message', 'Scanning…');
+    try {
+        const response = await request('/api/admin/scan', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ cidr: $('subnet').value.trim() }), signal: scanController.signal,
+        });
+        const result = await response.json();
+        await refresh();
+        message('scan-message', `Scanned ${result.scanned} addresses; found ${result.found.length} Tasmota device(s). Devices requiring web authentication may not appear.`);
+    } catch (error) {
+        message('scan-message', error.name === 'AbortError' ? 'Scan cancelled.' : error.message);
+    } finally {
+        scanController = undefined;
+        $('scan-form').querySelector('[type=submit]').disabled = false;
+        $('cancel-scan').hidden = true;
+    }
+});
+$('cancel-scan').addEventListener('click', () => scanController?.abort());
+$('refresh').addEventListener('click', () => refresh().catch(error => message('list-message', error.message)));
+$('search').addEventListener('input', render);
+$('cancel-edit').addEventListener('click', () => { $('edit-panel').hidden = true; });
+$('back').addEventListener('click', () => { $('confirmation').hidden = true; $('edit-form').hidden = false; });
+$('edit-form').addEventListener('submit', event => {
+    event.preventDefault();
+    const name = $('device-name').value;
+    if (!name.trim() || name !== name.trim() || new TextEncoder().encode(name).length > 32 || /[;\x00-\x1f\x7f]/.test(name)) {
+        message('edit-message', 'Use 1–32 UTF-8 bytes, without leading/trailing spaces, semicolons or control characters.');
+        return;
+    }
+    const currentDeviceName = selected.lan?.name || selected.discovery?.name;
+    const rename = name !== currentDeviceName;
+    if (rename && !selected.lan) {
+        message('edit-message', 'Scan the device before changing its name. Devices requiring web authentication cannot be renamed here.');
+        return;
+    }
+    draft = { name, type: $('device-type').value, exclude: !$('device-included').checked, rename };
+    $('preview').textContent = `Device: ${selected.id}\nDevice name: ${currentDeviceName || 'unknown'} → ${name}${rename ? '' : ' (unchanged)'}\nMatter name: ${selected.settings.name || '(default)'} → ${name}\nMatter type: ${selected.settings.type || 'light'} → ${draft.type}\nMatter inclusion: ${selected.settings.exclude ? 'excluded' : 'included'} → ${draft.exclude ? 'excluded' : 'included'}\n\nMatter changes require a bridge restart.`;
+    $('edit-form').hidden = true;
+    $('confirmation').hidden = false;
+    message('edit-message', '');
+});
+
+$('confirm').addEventListener('click', async () => {
+    $('confirm').disabled = true;
+    let renamed = false;
+    try {
+        if (draft.rename) {
+            await request('/api/admin/rename', {
+                method: 'POST', headers: { 'Content-Type': 'application/json', 'If-Match': editRevision },
+                body: JSON.stringify({ id: selected.id, name: draft.name, expectedName: selected.lan.name, confirmed: true }),
+            });
+            renamed = true;
+        }
+        const key = Object.keys(editConfig.devices).find(id => normalize(id) === selected.id) || selected.id;
+        editConfig.devices[key] = { ...editConfig.devices[key], name: draft.name, type: draft.type, exclude: draft.exclude };
+        await request('/api/devices', {
+            method: 'PUT', headers: { 'Content-Type': 'application/json', 'If-Match': editRevision },
+            body: JSON.stringify(editConfig),
+        });
+        await refresh();
+        $('edit-panel').hidden = true;
+        message('list-message', 'Saved. Restart the bridge to apply Matter changes.');
+    } catch (error) {
+        $('edit-panel').hidden = true;
+        const result = `${renamed ? 'Device confirmed its new name; the Matter configuration save could not be confirmed. ' : ''}${error.message} Refresh, check both names and retry.`;
+        try { await refresh(); } catch (refreshError) { message('scan-message', refreshError.message); }
+        message('list-message', result);
+    } finally {
+        $('confirm').disabled = false;
+    }
+});
+
+refresh().catch(error => message('list-message', error.message));

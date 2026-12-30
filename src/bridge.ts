@@ -31,6 +31,11 @@ export class TasmotaBridge {
     private server: ServerNode | undefined;
     private aggregator: Endpoint<typeof AggregatorEndpoint> | undefined;
     private mqttClient: TasmotaMqttClient | undefined;
+    private manager: TasmotaManager | undefined;
+
+    get discoveries() {
+        return this.manager?.discoveries ?? [];
+    }
 
     get status() {
         const options = bridgeOptions();
@@ -66,9 +71,11 @@ export class TasmotaBridge {
         const mqttClient = new TasmotaMqttClient();
         this.mqttClient = mqttClient;
         const manager = new TasmotaManager(mqttClient, store);
+        this.manager = manager;
 
         manager.on('device', (device: TasmotaDevice) => {
-            this.addDeviceToBridge(device).catch(err => {
+            this.addDeviceToBridge(device).then(() => manager.setMatterState(device.config.id, 'exposed')).catch(err => {
+                manager.setMatterState(device.config.id, 'failed');
                 console.error(`Failed to add device ${device.config.id}:`, err);
             });
         });

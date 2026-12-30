@@ -15,6 +15,7 @@ bridge.start().then(async () => {
     await startWebServer(() => bridge.status, {
         pairingCode: () => bridge.pairingCode,
         qrPairingCode: () => bridge.qrPairingCode,
+        discoveries: () => bridge.discoveries,
     });
 }).catch((err) => {
     console.error('Failed to start bridge:', err);
