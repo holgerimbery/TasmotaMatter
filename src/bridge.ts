@@ -18,7 +18,7 @@ export function bridgeOptions() {
             deviceType: 0x000e,
         },
         basicInformation: {
-            vendorName: 'Antigravity',
+            vendorName: 'Holger Imbery',
             vendorId: 0xFFF1,
             productName: 'TasmotaMatter',
             productId: 0x8000,
