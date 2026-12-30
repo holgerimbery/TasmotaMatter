@@ -69,13 +69,13 @@ container runs as UID 1000 and must be able to write to `config`; if necessary,
 change that directory's ownership or permissions before starting.
 
 ```bash
-docker pull holgerimbery/tasmotamatter:v0.2.0
+docker pull holgerimbery/tasmotamatter:latest
 docker run -d --name tasmotamatter \
   --network host --restart unless-stopped \
   -v tasmotamatter:/home/node/.matter \
   -v "$PWD/config:/app/config" \
   --env-file .env \
-  holgerimbery/tasmotamatter:v0.2.0
+  holgerimbery/tasmotamatter:latest
 docker logs -f tasmotamatter
 ```
 

@@ -24,13 +24,13 @@ Create a working directory and `.env` file as described in the
 From that directory, run:
 
 ```bash
-docker pull holgerimbery/tasmotamatter:v0.2.0
+docker pull holgerimbery/tasmotamatter:latest
 docker run -d --name tasmotamatter \
   --network host --restart unless-stopped \
   -v tasmotamatter:/home/node/.matter \
   -v "$PWD/config:/app/config" \
   --env-file .env \
-  holgerimbery/tasmotamatter:v0.2.0
+  holgerimbery/tasmotamatter:latest
 ```
 
 Open `http://<bridge-host-ip>:8080` and sign in to configure devices or view
