@@ -11,6 +11,22 @@ real devices and must be treated as production. Separate namespaces do not
 isolate shared Matter identities, node ports, MQTT devices or physical devices.
 Never run two bridges with the same Matter identity.
 
+For a published release, use its matching chart and scripts. If you have not
+already obtained that release checkout, replace `YOUR_RELEASE_TAG` with an
+actually published, compatible tag and run:
+
+```bash
+git clone --branch YOUR_RELEASE_TAG --single-branch \
+  https://github.com/holgerimbery/TasmotaMatter.git \
+  ~/tasmotamatter-release &&
+cd ~/tasmotamatter-release/scripts/kubernetes
+```
+
+If the directory already exists, choose another unused path. If you already
+cloned the release using the root README, only the `cd` is needed. A tag selects
+the exact release commit rather than tracking `main`. For a test image, use the
+chart checkout compatible with that image instead.
+
 ## Production test-image checklist
 
 Testing an image restarts the live bridge and may change its Matter state or

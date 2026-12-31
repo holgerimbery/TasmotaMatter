@@ -210,6 +210,24 @@ substitute the actual names for your installation. You need:
   HTTP; maintenance requires HTTPS and secure cookies. Limit backend access to
   the node. In a multi-node cluster, pin the bridge and proxy to the same node.
 
+Obtain the chart from the repository tag matching the release image. Replace
+`YOUR_RELEASE_TAG` with an **actually published, compatible** tag, and use an
+unused directory:
+
+```bash
+git clone --branch YOUR_RELEASE_TAG --single-branch \
+  https://github.com/holgerimbery/TasmotaMatter.git \
+  ~/tasmotamatter-release &&
+cd ~/tasmotamatter-release
+```
+
+For example, `v0.4.0` can be used only if that release is published and
+compatible. A release tag identifies an exact commit, normally on `main` after
+the feature is merged; checking out the tag does not track the moving `main`
+branch. This separate checkout does not change an existing checkout or the
+running bridge. If the destination already exists, choose another unused path.
+Run the chart commands below from this checkout's repository root.
+
 1. Check MicroK8s and enable the required add-ons if needed:
 
    ```bash
