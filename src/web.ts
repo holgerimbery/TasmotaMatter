@@ -25,6 +25,7 @@ interface WebOptions {
     secureCookie?: boolean;
     adminPreview?: boolean;
     discoveries?: () => DiscoveryRecord[];
+    setDevicePower?: (id: string, expected: boolean, on: boolean) => Promise<void>;
     adminInventory?: AdminInventory;
 }
 
@@ -198,6 +199,27 @@ export async function startWebServer(status: () => BridgeStatus, options: WebOpt
                     lan: inventory.list, discoveries: options.discoveries?.() ?? [],
                     mqttConnected: status().mqttConnected,
                 }), 'application/json; charset=utf-8');
+            } else if (path === '/api/admin/power' && req.method === 'POST') {
+                if (!sameOrigin(req) || req.headers['content-type'] !== 'application/json') {
+                    respond(res, 403, 'A same-origin JSON request is required'); return;
+                }
+                const text = await readBody(req);
+                let input: unknown;
+                try { input = JSON.parse(text ?? ''); } catch { respond(res, 400, 'Invalid power request'); return; }
+                if (!input || typeof input !== 'object' || !('id' in input) || typeof input.id !== 'string' ||
+                    !normalizeMac(input.id) || !('expected' in input) || typeof input.expected !== 'boolean' ||
+                    !('on' in input) || typeof input.on !== 'boolean' || input.expected === input.on) {
+                    respond(res, 400, 'Provide a device and its expected and requested power states.'); return;
+                }
+                if (!options.setDevicePower) {
+                    respond(res, 503, 'Device power control is unavailable.'); return;
+                }
+                try {
+                    await options.setDevicePower(normalizeMac(input.id)!, input.expected, input.on);
+                    respond(res, 200, 'Power command sent; awaiting device state.');
+                } catch (error) {
+                    respond(res, 409, `Power command was not confirmed: ${(error as Error).message}`);
+                }
             } else if (path === '/api/admin/scan' && req.method === 'POST') {
                 if (!sameOrigin(req) || req.headers['content-type'] !== 'application/json') {
                     respond(res, 403, 'A same-origin JSON request is required');

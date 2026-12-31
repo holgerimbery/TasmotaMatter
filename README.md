@@ -289,9 +289,15 @@ even when its friendly name already matches. If a step cannot be confirmed, scan
 again and check both device names and the Matter configuration before retrying;
 one name may have changed even if the operation failed. A scan result is valid for renaming for five minutes. Matter
 changes require a manual bridge restart; changing type can replace the accessory in
-controllers. MQTT discovery may be retained and does not prove a device is online.
+controllers. MQTT availability shows the last online/offline LWT report and refreshes
+automatically. Retained reports can be stale; the status is unknown when no usable
+report is available or the bridge is disconnected from the broker.
+The power indicator shows the first relay's reported state and can switch it on
+or off, including on devices excluded from Matter. It is disabled while state
+or availability is unknown; a sent command is not proof of device execution.
 Matter exposure does not prove that a controller has synchronized the accessory.
-The existing JSON editor remains available. Back up `config/devices.json` and Matter
+The **Advanced** button opens the protected JSON editor on the preview page.
+Back up `config/devices.json` and Matter
 storage before testing.
 
 This preview is an early step toward a simple, integrated Tasmota administration

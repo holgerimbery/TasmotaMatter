@@ -94,6 +94,7 @@ test('admin preview offers to fix a device name even when its friendly name matc
         value = '';
         textContent = '';
         addEventListener(event, handler) { this.handlers[event] = handler; }
+        setAttribute(name, value) { this[name] = value; }
         append(child) { this.children.push(child); }
         replaceChildren() { this.children = []; }
         scrollIntoView() {}
@@ -107,20 +108,39 @@ test('admin preview offers to fix a device name even when its friendly name matc
     const config = { devices: { AABBCCDDEEFF: { name: 'Lamp' } } };
     const inventory = {
         lan: [{ id: 'AABBCCDDEEFF', name: 'Lamp', deviceName: 'Old device', ip: '192.168.1.1', version: '14', seenAt: new Date().toISOString() }],
-        discoveries: [], mqttConnected: true,
+        discoveries: [{ id: 'AABBCCDDEEFF', name: 'Lamp', availability: 'online', power: false, controllable: true }], mqttConnected: true,
     };
     const fetch = async (url, options = {}) => {
         calls.push({ url, options });
         return { ok: true, headers: { get: () => '"revision"' }, json: async () => url === '/api/devices' ? config : inventory };
     };
     const script = await readFile(new URL('../web/admin-preview.js', import.meta.url), 'utf8');
+    let poll;
+    element('advanced-panel').hidden = true;
     runInNewContext(script, {
-        document: { getElementById: element, createElement: () => new Element() },
-        fetch, structuredClone, TextEncoder, AbortController,
+        document: { getElementById: element, createElement: () => new Element(), addEventListener() {}, dispatchEvent() {} },
+        fetch, structuredClone, TextEncoder, AbortController, Event, setInterval: callback => { poll = callback; },
     });
     await new Promise(resolve => setImmediate(resolve));
     const row = element('devices').children[0];
     assert.match(row.children[0].textContent, /device name: Old device/);
+    assert.equal(row.children[2].textContent, 'Last reported: Online');
+    const powerButton = row.children[0].children[0];
+    assert.match(powerButton.textContent, /Off/);
+    await powerButton.handlers.click();
+    const powerRequest = calls.find(call => call.url === '/api/admin/power');
+    assert.deepEqual(JSON.parse(powerRequest.options.body), { id: 'AABBCCDDEEFF', expected: false, on: true });
+    inventory.discoveries[0].availability = 'offline';
+    await poll();
+    assert.equal(element('devices').children[0].children[2].textContent, 'Last reported: Offline');
+    inventory.mqttConnected = false;
+    await poll();
+    assert.equal(element('devices').children[0].children[2].textContent, 'Unknown · broker disconnected');
+    element('advanced').handlers.click();
+    assert.equal(element('advanced-panel').hidden, false);
+    assert.equal(element('advanced')['aria-expanded'], 'true');
+    element('advanced').handlers.click();
+    assert.equal(element('advanced-panel').hidden, true);
     row.children.at(-1).children[0].handlers.click();
     element('edit-form').handlers.submit({ preventDefault() {} });
     assert.match(element('preview').textContent, /Device name: Old device → Lamp/);
@@ -157,12 +177,50 @@ test('shared pairing panel loads on the admin preview without treating its devic
     assert.equal(error.textContent, 'Pairing QR code is unavailable.');
 });
 
+test('advanced editor keeps drafts when preview settings change and announces successful saves', async () => {
+    class Element {
+        handlers = {};
+        value = '';
+        textContent = '';
+        addEventListener(event, callback) { this.handlers[event] = callback; }
+    }
+    const editor = new Element();
+    const save = new Element();
+    const reload = new Element();
+    const message = new Element();
+    const elements = { 'textarea[data-device-editor]': editor, '#save': save, '#reload': reload, '#editor-message': message };
+    const handlers = {};
+    const events = [];
+    const calls = [];
+    const document = {
+        documentElement: { dataset: {} },
+        querySelector: selector => elements[selector] ?? null,
+        addEventListener: (event, callback) => { handlers[event] = callback; },
+        dispatchEvent: event => { events.push(event.type); },
+    };
+    const fetch = async (url, options = {}) => {
+        calls.push({ url, options });
+        return { ok: true, headers: { get: () => '"rev"' }, json: async () => ({ devices: {} }) };
+    };
+    const script = await readFile(new URL('../web/app.js', import.meta.url), 'utf8');
+    runInNewContext(script, { document, fetch, localStorage: { getItem: () => null }, Event });
+    await new Promise(resolve => setImmediate(resolve));
+    editor.value = '{"devices":{"ABC":{}}}';
+    handlers['preview-config-saved']();
+    assert.equal(editor.value, '{"devices":{"ABC":{}}}');
+    assert.match(message.textContent, /Reload before saving/);
+    await save.handlers.click();
+    assert.equal(calls.at(-1).options.headers['If-Match'], '"rev"');
+    assert.deepEqual(events, ['devices-config-saved']);
+});
+
 test('admin preview is opt-in, authenticated, same-origin and checks configuration revisions', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'tasmota-admin-test-'));
     const store = new DeviceConfigStore(join(directory, 'devices.json'));
     store.load();
     const status = () => ({ name: 'Bridge', vendor: 'Vendor', matterPort: 5540, mqttConnected: true, uptimeSeconds: 1 });
     const renamed = [];
+    const powerCommands = [];
     const adminInventory = {
         list: [],
         scan: async cidr => ({ found: [], scanned: scanAddresses(cidr).length, unreachable: 2 }),
@@ -180,24 +238,35 @@ test('admin preview is opt-in, authenticated, same-origin and checks configurati
     server = await startWebServer(status, {
         host: '127.0.0.1', port: 0, username: 'admin', password: 'secret', store,
         adminPreview: true, adminInventory,
+        setDevicePower: async (id, expected, on) => { powerCommands.push({ id, expected, on }); },
     });
     const origin = `http://127.0.0.1:${server.address().port}`;
     try {
         assert.equal((await fetch(origin + '/admin-preview', { redirect: 'manual' })).status, 303);
         assert.equal((await fetch(origin + '/admin-preview.js')).status, 401);
         assert.equal((await fetch(origin + '/api/admin/inventory')).status, 401);
+        assert.equal((await fetch(origin + '/api/admin/power', { method: 'POST' })).status, 401);
         const login = await fetch(origin + '/api/login', {
             method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' },
             body: JSON.stringify({ username: 'admin', password: 'secret' }),
         });
         const cookie = login.headers.get('set-cookie').split(';')[0];
         const headers = { Cookie: cookie, Origin: origin, 'Content-Type': 'application/json' };
+        const power = (body, extra = {}) => fetch(origin + '/api/admin/power', {
+            method: 'POST', headers: { ...headers, ...extra }, body: JSON.stringify(body),
+        });
+        assert.equal((await power({ id: 'AABBCCDDEEFF', expected: false, on: true }, { Origin: 'http://evil.example' })).status, 403);
+        assert.equal((await power({ id: 'AABBCCDDEEFF', expected: false, on: false })).status, 400);
+        assert.equal((await power({ id: 'AA:BB:CC:DD:EE:FF', expected: false, on: true })).status, 200);
+        assert.deepEqual(powerCommands, [{ id: 'AABBCCDDEEFF', expected: false, on: true }]);
         const preview = await fetch(origin + '/admin-preview', { headers });
         assert.equal(preview.status, 200);
         const html = await preview.text();
         assert.match(html, /src="\/app\.js"/);
         assert.match(html, /id="pairing-qr"/);
         assert.match(html, /id="pairing-code"/);
+        assert.match(html, /id="advanced".*aria-expanded="false"/);
+        assert.match(html, /id="advanced-devices" data-device-editor/);
         assert.equal((await fetch(origin + '/admin-preview.js', { headers })).status, 200);
         assert.equal((await fetch(origin + '/api/admin/scan', {
             method: 'POST', headers: { ...headers, Origin: 'http://evil.example' },

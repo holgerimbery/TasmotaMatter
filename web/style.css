@@ -81,5 +81,6 @@ footer span { padding: 0 5px; }
 .admin-table-wrap { overflow-x: auto; }
 .admin-table { width: 100%; border-collapse: collapse; text-align: left; }
 .admin-table th, .admin-table td { padding: .65rem; border-bottom: 1px solid #8885; vertical-align: top; }
+.power-toggle { display: block; margin-top: .5rem; padding: .3rem .6rem; border: 1px solid var(--border); border-radius: 8px; color: var(--text); background: var(--background); }
 #edit-panel label { display: block; margin-top: 1rem; }
 #preview { white-space: pre-wrap; overflow-wrap: anywhere; }

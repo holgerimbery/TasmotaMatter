@@ -31,7 +31,7 @@
       <section class="panel">
         <div class="panel-heading"><div><h2>devices.json</h2><p>Device IDs are Tasmota MAC addresses.</p></div><span class="badge">Protected</span></div>
         <label for="devices">Device configuration (JSON)</label>
-        <textarea id="devices" spellcheck="false" disabled></textarea>
+        <textarea id="devices" data-device-editor spellcheck="false" disabled></textarea>
         <p class="hint">Set <code>name</code>, <code>type</code> (light, dimmer, outlet) and <code>exclude</code> for each device. Restart the bridge after saving to apply changes.</p>
         <div class="actions"><button id="save" class="button" type="button" disabled>Save changes</button><button id="reload" class="secondary" type="button">Reload</button></div>
         <p id="editor-message" class="message" role="status" aria-live="polite"></p>
