@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 const script = fileURLToPath(new URL('../scripts/kubernetes/microk8s-image.sh', import.meta.url));
 
-async function fixture(t) {
+async function fixture(t, options = {}) {
     const dir = await mkdtemp(join(tmpdir(), 'tasmota-microk8s-test-'));
     t.after(() => rm(dir, { recursive: true, force: true }));
     const log = join(dir, 'calls');
@@ -17,7 +17,7 @@ async function fixture(t) {
     await writeFile(join(dir, 'microk8s'), `#!/bin/bash
 printf '%s\\n' "$*" >> "$CALL_LOG"
 if [[ "$*" == *"get deployments"* ]]; then
-  echo 'deployment.apps/tasmotamatter-tasmotamatter'
+  printf '%s\\n' "$DEPLOYMENTS"
 elif [[ "$*" == *"get deployment.apps/"* ]]; then
   echo 'tasmotamatter:baseline'
 elif [[ "$*" == *"helm3 history"* && "$*" == *"-o json"* ]]; then
@@ -31,7 +31,16 @@ fi
     await chmod(join(dir, 'sudo'), 0o755);
     await chmod(join(dir, 'microk8s'), 0o755);
     const run = (args, input = '') => spawnSync('bash', [script, ...args], {
-        encoding: 'utf8', input, env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, CALL_LOG: log },
+        encoding: 'utf8', input, env: {
+            ...process.env, PATH: `${dir}:${process.env.PATH}`, CALL_LOG: log,
+            DEPLOYMENTS: JSON.stringify({ items: options.deployments ?? [
+                { metadata: { name: 'bridge-tasmotamatter', labels: { 'app.kubernetes.io/managed-by': 'Helm' },
+                    annotations: { 'meta.helm.sh/release-name': 'bridge', 'meta.helm.sh/release-namespace': 'home' } },
+                  spec: { template: { metadata: { labels: { 'app.kubernetes.io/name': 'tasmotamatter',
+                      'app.kubernetes.io/instance': 'bridge' } } } } },
+                { metadata: { name: 'tasmotamatter-https' }, spec: { template: { metadata: { labels: {} } } } },
+            ] }),
+        },
     });
     const calls = async () => (await readFile(log, 'utf8')).split('\n').filter(Boolean);
     return { run, calls };
@@ -43,6 +52,22 @@ test('status shows history and deployed image without modifying the release', as
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /tasmotamatter:baseline/);
     assert.ok(!(await calls()).some(line => /helm3 (upgrade|rollback)/.test(line)));
+});
+
+test('refuses ambiguous or unowned Deployments without modifying the release', async t => {
+    const match = { metadata: { name: 'bridge-tasmotamatter',
+        annotations: { 'meta.helm.sh/release-name': 'bridge', 'meta.helm.sh/release-namespace': 'home' } },
+        spec: { template: { metadata: { labels: { 'app.kubernetes.io/name': 'tasmotamatter',
+            'app.kubernetes.io/instance': 'bridge' } } } } };
+    for (const deployments of [[], [match, { ...match, metadata: { ...match.metadata, name: 'duplicate' } }],
+        [{ ...match, metadata: { ...match.metadata, annotations: {} } }]]) {
+        const { run, calls } = await fixture(t, { deployments });
+        const result = run(['upgrade', 'home', 'bridge', 'holgerimbery/tasmotamatter', 'test-sha'],
+            'BACKUP\nCOMPATIBLE\nUPGRADE\n');
+        assert.notEqual(result.status, 0);
+        assert.match(result.stderr, /Expected exactly one Helm-owned/);
+        assert.ok(!(await calls()).some(line => line.includes('helm3 upgrade')));
+    }
 });
 
 test('upgrade requires a concrete tag and all three confirmations', async t => {

@@ -47,10 +47,26 @@ done
 sudo -v
 k=(sudo microk8s kubectl -n "$namespace")
 h=(sudo microk8s helm3)
-selector="app.kubernetes.io/instance=$release,app.kubernetes.io/name=tasmotamatter"
-deployment=$("${k[@]}" get deployments -l "$selector" -o name)
+deployment=$("${k[@]}" get deployments -o json | python3 -c '
+import json, sys
+release, namespace = sys.argv[1:]
+deployments = json.load(sys.stdin)["items"]
+matches = []
+for item in deployments:
+    metadata = item.get("metadata", {})
+    annotations = metadata.get("annotations", {})
+    labels = item.get("spec", {}).get("template", {}).get("metadata", {}).get("labels", {})
+    if (annotations.get("meta.helm.sh/release-name") == release and
+        annotations.get("meta.helm.sh/release-namespace") == namespace and
+        labels.get("app.kubernetes.io/instance") == release and
+        labels.get("app.kubernetes.io/name") == "tasmotamatter"):
+        matches.append(metadata.get("name", ""))
+if len(matches) != 1:
+    sys.exit("Expected exactly one Helm-owned TasmotaMatter Deployment in the namespace.")
+print("deployment.apps/" + matches[0])
+' "$release" "$namespace")
 [[ "$deployment" =~ ^deployment\.apps/[a-z0-9]([-a-z0-9]*[a-z0-9])?$ ]] || {
-  echo 'Expected exactly one TasmotaMatter Deployment for this Helm release.' >&2; exit 1;
+  echo 'Invalid TasmotaMatter Deployment name.' >&2; exit 1;
 }
 echo "Namespace: $namespace"
 echo "Release: $release"
