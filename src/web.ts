@@ -23,7 +23,6 @@ interface WebOptions {
     pairingCode?: () => string | undefined;
     qrPairingCode?: () => string | undefined;
     secureCookie?: boolean;
-    adminPreview?: boolean;
     discoveries?: () => DiscoveryRecord[];
     setDevicePower?: (id: string, expected: boolean, on: boolean) => Promise<void>;
     adminInventory?: AdminInventory;
@@ -32,6 +31,8 @@ interface WebOptions {
 const assets = new Map([
     ['/', ['index.html', 'text/html; charset=utf-8']],
     ['/editor', ['editor.html', 'text/html; charset=utf-8']],
+    ['/editor-old', ['editor-old.html', 'text/html; charset=utf-8']],
+    ['/editor.js', ['editor.js', 'text/javascript; charset=utf-8']],
     ['/login', ['login.html', 'text/html; charset=utf-8']],
     ['/style.css', ['style.css', 'text/css; charset=utf-8']],
     ['/app.js', ['app.js', 'text/javascript; charset=utf-8']],
@@ -87,7 +88,6 @@ export async function startWebServer(status: () => BridgeStatus, options: WebOpt
     const username = options.username ?? process.env.WEB_USERNAME ?? '';
     const password = options.password ?? process.env.WEB_PASSWORD ?? '';
     const secureCookie = options.secureCookie ?? (process.env.WEB_SECURE_COOKIE === 'true');
-    const adminPreview = options.adminPreview ?? (process.env.WEB_ADMIN_PREVIEW === 'true');
     const inventory = options.adminInventory ?? new AdminInventory();
     if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('Invalid WEB_PORT');
     if (!!username !== !!password || username.includes(':')) {
@@ -109,12 +109,8 @@ export async function startWebServer(status: () => BridgeStatus, options: WebOpt
         const expires = sessions.get(token);
         const authenticated = expires !== undefined && expires > Date.now();
         if (expires !== undefined && !authenticated) sessions.delete(token);
-        const adminPath = path === '/admin-preview' || path === '/admin-preview.js' || path?.startsWith('/api/admin/');
-        if (adminPath && !adminPreview) {
-            respond(res, 404, 'Not found');
-            return;
-        }
-        const protectedPath = adminPath || path === '/editor' || path === '/api/devices' || path === '/api/pairing' || path === '/api/pairing/qr' ||
+        const protectedPath = path?.startsWith('/api/admin/') || path === '/editor' || path === '/editor-old' || path === '/editor.js' ||
+            path === '/api/devices' || path === '/api/pairing' || path === '/api/pairing/qr' ||
             path === '/api/logout';
         if (protectedPath) {
             if (!username || !password) {
@@ -122,7 +118,7 @@ export async function startWebServer(status: () => BridgeStatus, options: WebOpt
                 return;
             }
             if (!authenticated) {
-                if ((path === '/editor' || path === '/admin-preview') && req.method === 'GET') {
+                if ((path === '/editor' || path === '/editor-old') && req.method === 'GET') {
                     res.writeHead(303, { Location: '/login' });
                     res.end();
                     return;
@@ -300,14 +296,10 @@ export async function startWebServer(status: () => BridgeStatus, options: WebOpt
                 const saved = readFileSync(store.path, 'utf8');
                 res.setHeader('ETag', etag(saved));
                 respond(res, 200, saved, 'application/json; charset=utf-8');
-            } else if (req.method === 'GET' && (path === '/admin-preview' || path === '/admin-preview.js')) {
-                const file = path === '/admin-preview' ? 'admin-preview.html' : 'admin-preview.js';
-                const type = path === '/admin-preview' ? 'text/html; charset=utf-8' : 'text/javascript; charset=utf-8';
-                respond(res, 200, readFileSync(new URL(`../web/${file}`, import.meta.url), 'utf8'), type);
             } else if (req.method === 'GET' && path && assets.has(path)) {
                 const [file, type] = assets.get(path)!;
                 const contents = readFileSync(new URL(`../web/${file}`, import.meta.url), 'utf8');
-                respond(res, 200, file === 'editor.html' ? contents.replace('{{APP_VERSION}}', appVersion) : contents, type);
+                respond(res, 200, file === 'editor.html' || file === 'editor-old.html' ? contents.replace('{{APP_VERSION}}', appVersion) : contents, type);
             } else {
                 respond(res, 404, 'Not found');
             }

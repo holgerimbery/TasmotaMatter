@@ -36,6 +36,7 @@ test('public status and authenticated configuration with validation and conflict
         assert.deepEqual(await (await get('/api/status')).json(), status());
         assert.equal((await get('/')).status, 200);
         assert.equal((await fetch(origin + '/editor', { redirect: 'manual' })).status, 303);
+        assert.equal((await fetch(origin + '/editor-old', { redirect: 'manual' })).status, 303);
         assert.equal((await get('/api/devices')).status, 401);
         assert.equal((await get('/api/pairing')).status, 401);
         assert.equal((await get('/api/pairing/qr')).status, 401);
@@ -52,6 +53,10 @@ test('public status and authenticated configuration with validation and conflict
         assert.equal(editorResponse.status, 200);
         const packageVersion = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')).version;
         assert.ok((await editorResponse.text()).includes(`<span id="app-version">${packageVersion}</span>`));
+        const oldEditor = await get('/editor-old', { Cookie: cookie });
+        assert.equal(oldEditor.status, 200);
+        assert.match(await oldEditor.text(), /<textarea id="devices" data-device-editor/);
+        assert.doesNotMatch(await (await get('/')).text(), /\/editor-old/);
         assert.deepEqual(await (await get('/api/pairing', { Cookie: cookie })).json(), { manualPairingCode: '12345678901' });
         const qr = await get('/api/pairing/qr', { Cookie: cookie });
         assert.equal(qr.status, 200);
@@ -93,6 +98,8 @@ test('editing is disabled without credentials and incomplete credentials are rej
         const origin = `http://127.0.0.1:${server.address().port}`;
         assert.equal((await fetch(origin + '/api/status')).status, 200);
         assert.equal((await fetch(origin + '/editor')).status, 503);
+        assert.equal((await fetch(origin + '/editor-old')).status, 503);
+        assert.equal((await fetch(origin + '/api/admin/inventory')).status, 503);
         assert.equal((await fetch(origin + '/api/devices')).status, 503);
         assert.equal((await fetch(origin + '/api/pairing')).status, 503);
         assert.equal((await fetch(origin + '/api/pairing/qr')).status, 503);

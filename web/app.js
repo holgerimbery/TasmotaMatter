@@ -88,7 +88,7 @@ if (editor) {
         }
     });
     document.addEventListener('preview-config-saved', () => {
-        message.textContent = 'Configuration changed in the preview. Reload before saving; unsaved edits were retained.';
+        message.textContent = 'Configuration changed in device management. Reload before saving; unsaved edits were retained.';
     });
     const load = async () => {
         save.disabled = true;

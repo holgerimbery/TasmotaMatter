@@ -138,7 +138,7 @@ test('admin preview offers to fix a device name even when its friendly name matc
         }
         return { ok: true, headers: { get: () => '"revision"' }, json: async () => url === '/api/devices' ? config : inventory };
     };
-    const script = await readFile(new URL('../web/admin-preview.js', import.meta.url), 'utf8');
+    const script = await readFile(new URL('../web/editor.js', import.meta.url), 'utf8');
     let poll;
     element('advanced-panel').hidden = true;
     runInNewContext(script, {
@@ -245,7 +245,7 @@ test('advanced editor keeps drafts when preview settings change and announces su
     assert.deepEqual(events, ['devices-config-saved']);
 });
 
-test('admin preview is opt-in, authenticated, same-origin and checks configuration revisions', async () => {
+test('device manager is enabled by default, authenticated, same-origin and checks configuration revisions', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'tasmota-admin-test-'));
     const store = new DeviceConfigStore(join(directory, 'devices.json'));
     store.load();
@@ -257,24 +257,16 @@ test('admin preview is opt-in, authenticated, same-origin and checks configurati
         scan: async cidr => ({ found: [], scanned: scanAddresses(cidr).length, unreachable: 2 }),
         rename: async (id, name, expectedName, expectedDeviceName) => { renamed.push({ id, name, expectedName, expectedDeviceName }); },
     };
-    let server = await startWebServer(status, {
+    const server = await startWebServer(status, {
         host: '127.0.0.1', port: 0, username: 'admin', password: 'secret', store,
-        adminPreview: false, adminInventory,
-    });
-    try {
-        assert.equal((await fetch(`http://127.0.0.1:${server.address().port}/admin-preview`)).status, 404);
-    } finally {
-        await new Promise(resolve => server.close(resolve));
-    }
-    server = await startWebServer(status, {
-        host: '127.0.0.1', port: 0, username: 'admin', password: 'secret', store,
-        adminPreview: true, adminInventory,
+        adminInventory,
         setDevicePower: async (id, expected, on) => { powerCommands.push({ id, expected, on }); },
     });
     const origin = `http://127.0.0.1:${server.address().port}`;
     try {
-        assert.equal((await fetch(origin + '/admin-preview', { redirect: 'manual' })).status, 303);
-        assert.equal((await fetch(origin + '/admin-preview.js')).status, 401);
+        assert.equal((await fetch(origin + '/editor', { redirect: 'manual' })).status, 303);
+        assert.equal((await fetch(origin + '/editor.js')).status, 401);
+        assert.equal((await fetch(origin + '/admin-preview')).status, 404);
         assert.equal((await fetch(origin + '/api/admin/inventory')).status, 401);
         assert.equal((await fetch(origin + '/api/admin/power', { method: 'POST' })).status, 401);
         const login = await fetch(origin + '/api/login', {
@@ -290,7 +282,7 @@ test('admin preview is opt-in, authenticated, same-origin and checks configurati
         assert.equal((await power({ id: 'AABBCCDDEEFF', expected: false, on: false })).status, 400);
         assert.equal((await power({ id: 'AA:BB:CC:DD:EE:FF', expected: false, on: true })).status, 200);
         assert.deepEqual(powerCommands, [{ id: 'AABBCCDDEEFF', expected: false, on: true }]);
-        const preview = await fetch(origin + '/admin-preview', { headers });
+        const preview = await fetch(origin + '/editor', { headers });
         assert.equal(preview.status, 200);
         const html = await preview.text();
         assert.match(html, /src="\/app\.js"/);
@@ -298,7 +290,7 @@ test('admin preview is opt-in, authenticated, same-origin and checks configurati
         assert.match(html, /id="pairing-code"/);
         assert.match(html, /id="advanced".*aria-expanded="false"/);
         assert.match(html, /id="advanced-devices" data-device-editor/);
-        assert.equal((await fetch(origin + '/admin-preview.js', { headers })).status, 200);
+        assert.equal((await fetch(origin + '/editor.js', { headers })).status, 200);
         assert.equal((await fetch(origin + '/api/admin/scan', {
             method: 'POST', headers: { ...headers, Origin: 'http://evil.example' },
             body: JSON.stringify({ cidr: '192.168.1.0/30' }),
