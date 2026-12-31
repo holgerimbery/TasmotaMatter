@@ -1,3 +1,6 @@
+{{- if and (eq .Values.web.host "127.0.0.1") (not .Values.hostNetwork) }}
+{{- fail "web.host=127.0.0.1 requires hostNetwork=true for Kubernetes health probes" }}
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -56,7 +59,7 @@ spec:
             - name: MQTT_BROKER_URL
               value: {{ .Values.mqtt.brokerUrl | quote }}
             - name: WEB_HOST
-              value: "0.0.0.0"
+              value: {{ .Values.web.host | quote }}
             - name: WEB_PORT
               value: {{ .Values.web.port | quote }}
             - name: WEB_SECURE_COOKIE
@@ -83,11 +86,17 @@ spec:
           livenessProbe:
             tcpSocket:
               port: web
+              {{- if and .Values.hostNetwork (eq .Values.web.host "127.0.0.1") }}
+              host: 127.0.0.1
+              {{- end }}
             initialDelaySeconds: 15
             periodSeconds: 15
           readinessProbe:
             tcpSocket:
               port: web
+              {{- if and .Values.hostNetwork (eq .Values.web.host "127.0.0.1") }}
+              host: 127.0.0.1
+              {{- end }}
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
       volumes:

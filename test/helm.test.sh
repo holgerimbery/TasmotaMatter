@@ -22,6 +22,16 @@ done
 if grep -Fq 'kind: PersistentVolumeClaim' <<<"$alternate"; then
   echo 'Existing claims must not create PVCs.' >&2; exit 1
 fi
+loopback=$(helm template test "$chart" "${base[@]}" --set web.host=127.0.0.1)
+[[ $(grep -c 'host: 127.0.0.1' <<<"$loopback") -eq 2 ]] || {
+  echo 'Host-network loopback needs loopback health probes.' >&2; exit 1
+}
+grep -Fq 'value: "127.0.0.1"' <<<"$loopback" || {
+  echo 'Loopback binding must reach the container.' >&2; exit 1
+}
+if helm template test "$chart" "${base[@]}" --set hostNetwork=false --set web.host=127.0.0.1 >/dev/null 2>&1; then
+  echo 'Loopback binding without host networking is unsupported.' >&2; exit 1
+fi
 if helm template test "$chart" --set credentials.existingSecret=test-credentials >/dev/null 2>&1 ||
    helm template test "$chart" --set image.tag=test >/dev/null 2>&1; then
   echo 'Image tag and existing credentials Secret must be required.' >&2; exit 1

@@ -21,6 +21,10 @@ when deliberately removing the data. A PVC is not a backup.
   refers to the node when using host networking.
 - An HTTPS reverse proxy/Ingress for maintenance, with `web.secureCookie=true`.
   The application speaks HTTP behind the proxy; restrict access to the backend.
+  With host networking, `web.host=127.0.0.1` limits the HTTP listener to the
+  node. Run the reverse proxy locally or use an encrypted tunnel to it. This
+  loopback mode requires `hostNetwork=true`; a normal cluster Service or
+  Ingress cannot reach the loopback-bound listener.
 
 The chart requires an image tag explicitly. Build and push an image containing
 this revision to a registry accessible by the cluster; old published images do
