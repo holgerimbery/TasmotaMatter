@@ -134,7 +134,7 @@ Before starting, ensure the configured `tasmotamatter` volume contains your exis
 Matter pairing data; an empty volume will make the bridge appear unpaired.
 
 ```bash
-cd ~/tasmota_to_matter
+cd ~/tasmotatomatter
 git status
 git pull --ff-only && docker compose up -d --build
 docker compose logs -f tasmotamatter
