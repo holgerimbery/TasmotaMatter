@@ -245,7 +245,7 @@ WEB_PASSWORD=your-strong-password
 
 Recreate the container (`docker compose up -d`) after changing `.env`. Editing is
 disabled when both credentials are empty; setting only one prevents startup.
-The editor validates the JSON and rejects a save if
+The device manager and its advanced JSON editor reject a save if
 the file changed since it was loaded; reload before retrying. Restart the bridge after
 saving (`docker compose restart tasmotamatter`) to apply device changes.
 
@@ -262,15 +262,12 @@ The initial setup code is sensitive; keep it private. To add another controller 
 commissioning, follow your existing controller's sharing instructions and use any code it
 provides.
 
-#### Experimental device admin
+#### Device management
 
-The unlinked test page is disabled by default. To enable it, set
-`WEB_ADMIN_PREVIEW=true` alongside `WEB_USERNAME` and `WEB_PASSWORD` in `.env`
-and restart the bridge (recreate the container when using Compose). Sign in at
-`/login`, then navigate directly to `/admin-preview`. Remove the flag and restart
-to disable the page. Do not expose the HTTP interface to the internet; use a trusted
-network or an HTTPS reverse proxy. The page and its APIs require the existing login.
-The protected Matter setup QR and manual codes are also shown on this page.
+Select **Manage devices** on the overview and sign in to open the device manager.
+It brings subnet discovery, MQTT and Matter status, power controls, device settings,
+and the protected Matter setup QR and manual codes together in one place. The page
+and its APIs require the configured login. No preview flag is required.
 
 Enter an explicitly chosen private IPv4 subnet between `/24` and `/30` and select
 **Find devices**. The bridge sends Tasmota `Status 0` HTTP requests on port 80 to
@@ -278,7 +275,7 @@ the subnet. Scans are bounded and can be cancelled. Docker must have network acc
 to the devices; the supplied Linux Compose configuration uses host networking.
 Devices without an accessible unauthenticated Tasmota web API may not be found.
 Use **Open** to access a discovered device directly and configure its MQTT broker
-and native discovery (`SetOption19 0`); this preview does not configure MQTT or
+and native discovery (`SetOption19 0`); the manager does not configure MQTT or
 support device web passwords. The MQTT broker address must be reachable by the device.
 
 The form previews real changes before confirmation. It checks a freshly scanned
@@ -296,15 +293,12 @@ The power indicator shows the first relay's reported state and can switch it on
 or off, including on devices excluded from Matter. It is disabled while state
 or availability is unknown; a sent command is not proof of device execution.
 Matter exposure does not prove that a controller has synchronized the accessory.
-The **Advanced** button opens the protected JSON editor on the preview page.
+The **Advanced** button opens the protected JSON editor on the device management page.
 Back up `config/devices.json` and Matter
-storage before testing.
+storage before making changes.
 
-This preview is an early step toward a simple, integrated Tasmota administration
-experience. Future possibilities include guided MQTT onboarding, support for
-password-protected devices, clearer live connectivity and device health, and
-additional maintenance tools. These are ideas for future development, not
-features available in this preview or a committed release schedule.
+The previous standalone JSON editor remains available at `/editor-old` after
+sign-in, but is not linked from the interface.
 
 ### Pairing
 

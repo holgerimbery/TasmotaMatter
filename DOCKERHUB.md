@@ -5,6 +5,8 @@
 TasmotaMatter connects MQTT-enabled Tasmota devices to Matter-compatible
 controllers. It discovers devices automatically, supports lights, dimmers and
 outlets, and offers a web interface for status, device settings and pairing.
+The device manager can scan a private subnet, show MQTT and Matter status,
+control the first relay, and edit device names, types and visibility.
 
 - **Repository and documentation:** https://github.com/holgerimbery/TasmotaMatter
 - **Project website:** https://holgerimbery.github.io/TasmotaMatter/
