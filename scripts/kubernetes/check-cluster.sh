@@ -30,7 +30,7 @@ trap 'echo "FAIL: check failed at line $LINENO" >&2' ERR
 echo "PASS: selected cluster and namespace are reachable"
 "${k[@]}" get nodes -o custom-columns=NAME:.metadata.name,READY:.status.conditions[-1].status,ARCH:.status.nodeInfo.architecture
 "${k[@]}" get storageclass
-chart="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)/charts/tasmotamatter"
+chart="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/charts/tasmotamatter"
 helm lint "$chart" --set credentials.existingSecret=preflight --set image.tag=preflight >/dev/null
 helm template preflight "$chart" --set credentials.existingSecret=preflight --set image.tag=preflight |
   "${k[@]}" apply --dry-run=server -f - >/dev/null

@@ -8,25 +8,49 @@ MicroK8s installation's namespace `tasmotamatter-test` and Helm release
 
 Testing an image restarts the live bridge and may change its Matter state or
 control real devices. Only one instance may use a Matter identity at a time.
+**No script can guarantee recovery** if backups, passphrases, old images,
+storage or cluster configuration are lost, or if an image ignores maintenance.
+Do not perform simultaneous maintenance, Helm upgrades, or changes from
+Portainer or another terminal while the script runs.
+
+Pushes to `feature/**` run **Publish test image**. After tests pass, it publishes
+ARM64/AMD64 images tagged `test-<full-commit-sha>-<run-id>-<attempt>` without
+changing `latest` or release tags. Use the exact tag in the successful Actions
+run summary. The workflow uses `DOCKERHUB_TOKEN` and does not run on pull
+request events; manual dispatch requires the workflow on the default branch.
 
 - [ ] Check that the **Publish test image** GitHub Actions run succeeded. Copy
   the exact `test-...` tag from its summary. The registry must be reachable
   from the MicroK8s node.
-- [ ] Use the current bridge's HTTPS maintenance page to stop it cleanly and
-  download an encrypted backup. Keep the archive and passphrase separately and
-  securely, outside the node. Web backup excludes MQTT/web credentials and
-  the HTTPS proxy's CA; protect those separately.
 - [ ] Run the status command below. Record the **deployed revision** and exact
-  configured image. Verify that image is still pullable or is retained locally
-  and that its matching backup is available. The first MicroK8s baseline was
-  locally imported; it is not a published release image.
+  configured image. Verify that image is still pullable or independently
+  retain its image archive and a working way to re-import it. The first
+  MicroK8s baseline, `tasmotamatter:feature-f37fd72-20261231143342`, was locally
+  imported; it is not a published release image. Retain the archive off the node;
+  if needed, re-import it with `sudo microk8s ctr image import IMAGE.tar`.
 - [ ] Check that the target image and this chart checkout are compatible with
-  the current release and its stored data. `upgrade` renders the chart in this
+  the current release and its stored data. Both the target and rollback images
+  **must support the persistent maintenance marker and API**. An older image
+  without them can start immediately against the existing PVC data; the script
+  cannot detect or prevent that. `upgrade` renders the chart in this
   checkout, so unrelated chart changes can also affect the release. Review its
   Git commit and changes before proceeding.
-- [ ] Stop the bridge through its HTTPS maintenance page and keep it stopped
-  until the new Pod is running. Maintenance mode persists through the upgrade.
-  Then start the bridge from the maintenance page.
+- [ ] Confirm the HTTPS endpoint reaches this release, not another bridge. The
+  script cannot independently associate the URL with the Helm deployment.
+- [ ] Keep the HTTPS maintenance page/proxy reachable. The `upgrade` command
+  prompts for its URL, optional trusted CA certificate, web credentials, backup
+  passphrase and an existing writable directory on a separate mounted filesystem.
+  Mount genuinely independent external or network storage there **before**
+  starting. A different filesystem alone does not prove independence.
+- [ ] Resolve any earlier restore's rollback copy after verifying it and keeping
+  independent backups. The script checks for one and refuses to switch until
+  it is resolved.
+- [ ] The script stops the bridge, downloads and authenticates an encrypted
+  backup under `~/tasmotamatter-backups/`, copies it and its revision metadata to
+  the supplied filesystem, and compares the archive copies before allowing the
+  upgrade. Keep the passphrase separately; the script does not save it.
+- [ ] The bridge stays in maintenance while Helm replaces the Pod. The script
+  re-authenticates and starts it only after the new Pod is ready.
 - [ ] After upgrading, verify HTTPS, MQTT connection, controller access and
   representative devices. Helm readiness checks the website only; it does not
   establish that Matter or MQTT work.
@@ -43,8 +67,10 @@ uses `sudo microk8s`; it does not need a standalone `kubectl` or `helm`.
 ### 2. Switch to a test or compatible release image
 
 Replace the repository and tag with the exact image you intend to run. The
-script refuses `latest`, asks for confirmations, and reuses the release's
-existing Helm values and PVCs:
+script refuses `latest`, creates a pre-upgrade encrypted backup through the
+maintenance API, asks compatibility/production confirmations, and reuses the
+release's existing Helm values and PVCs. A successful copy check is required
+before the final upgrade confirmation:
 
 ```bash
 bash microk8s-image.sh upgrade tasmotamatter-test tasmotamatter \
@@ -54,36 +80,60 @@ bash microk8s-image.sh upgrade tasmotamatter-test tasmotamatter \
 A release image can be selected using its explicit release tag instead, but
 only after checking its compatibility with the current chart and persisted
 state. The older `v0.3.0` release predates the maintenance feature and is not
-equivalent to the locally built baseline. The script cannot verify compatibility,
-confirm a backup exists, or guarantee an image remains available.
+equivalent to the locally built baseline. Do not select an image without the
+maintenance marker and API. The script cannot verify image compatibility or
+guarantee an image remains available.
 
-### 3. Return to the recorded revision
+The script asks for the HTTPS origin, optional CA certificate path, web username
+and password, archive passphrase and independent backup directory. Confirm the
+URL is this release's endpoint. The password/passphrase are hidden during
+entry and aren't saved; the backup passphrase must be entered twice. For this MicroK8s proxy, the origin is typically
+`https://192.168.1.50:8443`; use the public Caddy CA file previously exported
+from the proxy PVC. Blank CA path uses the system trust store. The local backup,
+external copy and accompanying metadata use mode 0600. Record both printed
+paths, the revision and the passphrase securely. A disconnected or unwritable
+external destination prevents the upgrade.
 
-First stop the bridge in maintenance, check the pre-test backup, and verify
-that the target revision's image can safely read the **current** data. If it
-cannot, restore the matching pre-test backup while the bridge is offline
-**before** starting the older image; this discards changes since the backup.
-The web restore accepts matching application and Matter versions only. If the
-target image lacks the maintenance feature or cannot restore that backup, use a
-separately verified offline restore procedure instead. Do not rely on Helm
-rollback to restore data.
+### 3. Return to the recorded revision and restore
 
-Only when the target can safely start with the on-disk data, replace
-`RECORDED_REVISION` with the number saved in step 1:
+Give the backup archive path printed by the `upgrade` command and the saved
+Helm revision:
 
 ```bash
-bash microk8s-image.sh rollback tasmotamatter-test tasmotamatter RECORDED_REVISION
+bash microk8s-image.sh rollback tasmotamatter-test tasmotamatter \
+  RECORDED_REVISION ~/tasmotamatter-backups/ARCHIVE_NAME.tmbackup
 ```
 
-The script shows the target revision's configured image before confirmation.
-Helm creates a new revision and restores that revision's Kubernetes manifests
-and values, **not the contents of PVCs**. If the active bridge was stopped in
-maintenance, start it from the maintenance page afterward. Verify the controller
-and devices again. Keep the backup until recovery is confirmed.
+The guided rollback stops the bridge, checks the revision exists, rolls back
+the Helm release, re-authenticates to the older app, verifies that the archive
+matches that app/Matter version, restores Matter/config data while the bridge
+remains stopped, then starts the bridge. It asks for explicit confirmations
+before the rollback and restore. Restore **replaces** Matter state and device
+configuration; changes since the backup are lost. Verify the controller and
+devices and keep the archive until recovery is confirmed.
+
+The archive covers Matter state and device configuration, not the entire PVC,
+Helm values, Kubernetes Secrets, proxy certificates, or other cluster resources.
+Keep separate backups of those as appropriate. A mounted location can still be
+on the same machine or underlying device; ensure it really survives node loss.
+Keep the archive passphrase separately and securely.
+
+The maintenance restore keeps an internal rollback copy. If one already exists
+from an earlier restore, another restore is refused. After verifying the earlier
+restore and preserving any needed independent backups, explicitly discard that
+old rollback copy using the maintenance page before attempting another restore.
+The script does not automatically discard it.
 
 If an upgrade or rollback fails, inspect `helm history`, Pod events and logs
-before taking further action. Neither the script nor Helm automatically restores
-data. Do not delete the namespace, PVCs or rollback image to troubleshoot.
+before taking further action. The script does not automatically undo a failed
+upgrade or restore. A failure after stopping may leave the bridge in maintenance;
+an incompatible image could instead have started the bridge. Check its actual
+state before recovery. Do not delete the namespace, PVCs or rollback image.
+If the HTTPS endpoint is unreachable, the backup archive cannot be authenticated,
+the chart/images are incompatible, or the older image lacks the maintenance API,
+the script stops; it cannot guarantee the bridge is stopped. Use the web
+maintenance page or a separately verified offline recovery procedure; never start two
+instances sharing this Matter identity.
 
 ## Cluster capability checks
 

@@ -15,7 +15,8 @@ TasmotaMatter works with [Tasmota](https://tasmota.github.io/docs/), created by
 [Theo Arends](https://github.com/arendst) and contributors.
 
 Visit the [TasmotaMatter website](https://holgerimbery.github.io/TasmotaMatter/) for an
-overview, or jump to [Docker setup](#docker-linux), [configuration](#configuration),
+overview, or jump to [Docker setup](#docker-linux), [MicroK8s setup](#microk8s-installation-and-upgrade),
+[backup and migration](#backup-restore-and-migration), [configuration](#configuration),
 [the web interface](#web-interface), or [device configuration](#device-configuration).
 
 ## License
@@ -190,49 +191,192 @@ Docker Hub description from `DOCKERHUB.md`.
 ## Kubernetes (Helm)
 
 The optional chart is in [`charts/tasmotamatter`](charts/tasmotamatter/README.md).
-It uses separate persistent volumes for Matter state and device configuration.
-Read its prerequisites and build an image from this revision before installing;
-published images from earlier releases do not include maintenance. The chart does
-not change the existing Docker or standalone deployments.
+It does not change existing Docker or standalone installations.
 
-For development images and rollback on an existing MicroK8s installation, see
-[Testing images on an existing MicroK8s bridge](charts/tasmotamatter/README.md#testing-images-on-an-existing-microk8s-bridge).
+### MicroK8s installation and upgrade
+
+These commands run on a Linux MicroK8s node from a checkout containing the chart.
+Substitute your own values. You need:
+
+- MicroK8s with the `helm3` and `hostpath-storage` add-ons, an MQTT broker, and
+  an image built from a version that includes this chart and maintenance feature.
+  Earlier published images do not contain maintenance. Use an explicit available
+  image tag for the node's architecture.
+- LAN access to the controller, working IPv6 and mDNS, and free UDP ports 5353
+  and 5540. The chart uses host networking and runs one bridge. Never run two
+  bridges with the same Matter identity.
+- A trusted HTTPS reverse proxy for the web interface. The application serves
+  HTTP; maintenance requires HTTPS and secure cookies. Limit backend access to
+  the node. In a multi-node cluster, pin the bridge and proxy to the same node.
+
+1. Check MicroK8s and enable the required add-ons if needed:
+
+   ```bash
+   sudo microk8s status --wait-ready
+   sudo microk8s enable helm3 hostpath-storage
+   sudo microk8s kubectl get storageclass
+   sudo microk8s kubectl create namespace tasmotamatter
+   ```
+
+   If the namespace already exists, do not create it again. The MicroK8s
+   hostpath provisioner stores data on the selected node, not across nodes;
+   adding a node does not provide automatic data replication or failover.
+
+2. Create the web credentials Secret without placing the password in the shell
+   history or command arguments. Run these commands in the same shell:
+
+   ```bash
+   (
+   set -e
+   umask 077
+   secret_dir=$(mktemp -d)
+   trap 'rm -f -- "$secret_dir/WEB_USERNAME" "$secret_dir/WEB_PASSWORD"; rmdir -- "$secret_dir"' EXIT
+   read -r -p 'Web username: ' web_user
+   read -r -s -p 'Web password: ' web_password; printf '\n'
+   [ -n "$web_user" ] && [ -n "$web_password" ] || { echo 'Both credentials are required.' >&2; exit 1; }
+   printf '%s' "$web_user" > "$secret_dir/WEB_USERNAME"
+   printf '%s' "$web_password" > "$secret_dir/WEB_PASSWORD"
+   unset web_user web_password
+   sudo microk8s kubectl -n tasmotamatter create secret generic tasmotamatter-credentials \
+     --from-file=WEB_USERNAME="$secret_dir/WEB_USERNAME" \
+     --from-file=WEB_PASSWORD="$secret_dir/WEB_PASSWORD"
+   )
+   ```
+
+   Choose non-empty credentials. Restrict access to Kubernetes Secrets. If the
+   broker requires authentication, also provision `MQTT_USERNAME` and
+   `MQTT_PASSWORD` as keys in this Secret using your secure secret-management
+   method.
+
+3. Create a private `microk8s-values.yaml` outside the repository. Replace the
+   image, tag, broker address, and node name with your own:
+
+   ```yaml
+   image:
+     repository: holgerimbery/tasmotamatter
+     tag: YOUR_COMPATIBLE_IMAGE_TAG
+   credentials:
+     existingSecret: tasmotamatter-credentials
+   mqtt:
+     brokerUrl: mqtt://YOUR_BROKER:1883
+   web:
+     host: 127.0.0.1
+     secureCookie: true
+   nodeSelector:
+     kubernetes.io/hostname: YOUR_MICROK8S_NODE_NAME
+   ```
+
+   Find the node name with `sudo microk8s kubectl get nodes`. The image must be
+   accessible to that node. The chart creates separate Matter and configuration
+   PVCs; both must be writable by UID/GID 1000. See the chart guide for existing
+   claims and storage options.
+
+4. Configure an HTTPS proxy **on that same node**, listening on a LAN-reachable
+   address and forwarding to `127.0.0.1:8080`. For example, a separately
+   installed [Caddy](https://caddyserver.com/docs/install) instance can use:
+
+   ```caddyfile
+   https://YOUR_NODE_IP_OR_DNS_NAME:8443 {
+     tls internal
+     reverse_proxy 127.0.0.1:8080
+   }
+   ```
+
+   Replace the host, configure and start Caddy using its installation
+   instructions, and trust its public local CA certificate on each client
+   accessing the site. See [Caddy local HTTPS](https://caddyserver.com/docs/automatic-https#local-https).
+   Do not share the CA private key. Restrict proxy access to trusted clients.
+   The proxy and its certificates have their own lifecycle and backup needs.
+
+5. From the repository root, install the chart using the values file:
+
+   ```bash
+   sudo microk8s helm3 upgrade --install tasmotamatter ./charts/tasmotamatter \
+     --namespace tasmotamatter --values /path/to/microk8s-values.yaml \
+     --wait --timeout 5m
+   sudo microk8s kubectl -n tasmotamatter get pods,pvc -o wide
+   ```
+
+   Open `https://YOUR_NODE_IP_OR_DNS_NAME:8443`, sign in, and verify MQTT and
+   the controller. On a new installation, commission the bridge if needed; for
+   migration, follow the restore steps below instead of commissioning it.
+   Readiness only verifies the web listener, not Matter or MQTT.
+
+For an **upgrade**, first make and independently retain the backup described
+below, record the current image and `sudo microk8s helm3 history tasmotamatter
+-n tasmotamatter`, and check the new image/chart and data compatibility. Update
+the image tag and any required settings in your values file, then run the same
+`helm3 upgrade --install` command from the matching chart checkout. Verify the
+Pod, MQTT, Matter controller and devices afterward. Normal upgrades retain the
+PVCs, but **Helm rollback does not restore their data**. Do not delete the PVCs
+when troubleshooting. If restoring an older version and its matching backup,
+first stop the bridge in maintenance, roll back to an image that honors the
+persistent maintenance marker, then restore before starting it. If that image
+does not support maintenance, use a separately verified offline recovery
+procedure instead. Keep the old image available.
 
 ## Backup, restore, and migration
 
-Configure both web credentials and an HTTPS reverse proxy, set
-`WEB_SECURE_COOKIE=true`, then sign in and open **Backup, restore and bridge
-maintenance**. The app itself serves HTTP; the proxy must terminate HTTPS. Never
-expose its HTTP port to untrusted networks. Maintenance operations require an
-HTTPS browser origin and secure cookies. Existing pairing and configuration pages
-retain their normal settings.
+The maintenance page works with compatible Node.js, Docker and Kubernetes
+installations. Configure web credentials and an HTTPS reverse proxy, set
+`WEB_SECURE_COOKIE=true` (Helm: `web.secureCookie: true`), sign in over HTTPS,
+then select **Backup, restore and bridge maintenance** in device administration.
+The application itself serves HTTP; do not expose that backend to untrusted
+networks. Earlier releases without maintenance cannot use this procedure.
 
-1. Select **Stop bridge**. MQTT and Matter stop while the website stays up;
-   maintenance mode persists across process or Pod restarts.
-2. Enter a passphrase of 12-128 characters and download the encrypted backup.
-   The passphrase is not stored; losing it makes the backup unrecoverable.
-3. On the target, use the same application version, set up MQTT separately,
-   stop its bridge, and review the archive with its passphrase before restoring.
-   Restore replaces the target's Matter identity and `devices.json` and keeps
-   an unencrypted rollback copy on the target's persistent storage.
-4. Ensure the source bridge is stopped before starting the target. Verify MQTT
-   discovery, device settings, and controller connectivity. Once satisfied, stop
-   the target and discard the rollback copy; otherwise stop it and roll back.
+### Back up through the web page
 
-Archives contain the Matter namespace for `tasmota-bridge` and the active
-`DEVICES_FILE` (including a custom standalone path). They do not include `.env`,
-MQTT/web credentials, broker retained messages, other files in `/app/config`, or
-custom Matter environment configuration. Reconfigure those separately. The
-archive format is versioned, encrypted with a passphrase, and bounded to 16 MiB;
-only backups from the same application and Matter library versions are accepted.
-Limit access to archives and rollback copies, which contain sensitive Matter
-state. No automatic migration between library versions is supported.
+1. Select **Stop bridge** and wait until maintenance mode is shown. MQTT and
+   Matter stop; the web page remains available. Maintenance survives restarts.
+2. Enter a 12-128 character passphrase and select **Download backup**. Save the
+   `.tmbackup` file in a secure location independent of the host or cluster.
+   Keep the passphrase separately and securely; it cannot be recovered.
+3. If continuing on this instance, select **Start bridge** and verify its
+   controller and devices. For migration, keep the source stopped instead.
 
-Restoring paired state should preserve the bridge identity even if its IP changes,
-but controller rediscovery depends on IPv6 and mDNS; verify with your controller.
-The source and target must not run simultaneously with the same identity. Take
-an additional offline backup before a first migration; do not rely on rollback
-as a substitute for independently stored backups.
+### Restore through the web page
+
+1. Use a target running the **same application and Matter library versions** as
+   the backup. Sign in over HTTPS, select **Stop bridge**, and wait for it to
+   stop. Restore replaces this target's Matter identity and device settings.
+2. Select the `.tmbackup` file, enter its passphrase, and select **Review
+   archive**. Check the displayed version and details. The passphrase field is
+   cleared after each operation.
+3. Re-enter the passphrase, select **Upload and restore**, and confirm. If it
+   fails, leave the bridge stopped and resolve the error before continuing.
+   Ensure no other instance with the restored identity is running, then select
+   **Start bridge** and verify MQTT, the controller and devices.
+4. The target retains an **unencrypted** pre-restore rollback copy. Once the
+   restored bridge is verified and independent backups are safe, stop it and
+   choose **Discard rollback copy**, then start it again. To undo the restore
+   instead, stop it and choose **Roll back previous restore**. Another restore
+   is refused until the existing rollback copy is resolved.
+
+Archives contain the `tasmota-bridge` Matter namespace and active `DEVICES_FILE`,
+not the entire volume or PVC. They exclude `.env`, MQTT/web credentials, broker
+retained messages, other configuration files, proxy certificates, Helm values
+and custom Matter environment configuration. Back those up or configure them
+separately. Archives are limited to 16 MiB; no automatic migration between
+application or Matter library versions is supported.
+
+### Migrate between installation methods
+
+For example, to move from Docker or Node.js to MicroK8s, or in the opposite
+direction:
+
+1. Take an additional independent offline backup of the source's Matter storage
+   and device configuration. Configure the target's MQTT, credentials, network,
+   HTTPS and persistent storage separately, using the same application and
+   Matter library versions. Do not commission the target as a new bridge.
+2. On the source maintenance page, stop the bridge and download an encrypted
+   archive as described above. Keep the source stopped, including across host
+   or container restarts.
+3. On the target maintenance page, stop its bridge, review and restore the
+   archive, and start the target. Never run both instances with the same identity.
+4. Verify MQTT, device settings and controller connectivity. The identity
+   should be preserved, but rediscovery depends on IPv6 and mDNS. Once verified,
+   handle the target's rollback copy as described above. Keep the source stopped
+   until you deliberately retire it or perform a carefully planned recovery.
 
 ## Node.js installation
 
