@@ -196,7 +196,8 @@ It does not change existing Docker or standalone installations.
 ### MicroK8s installation and upgrade
 
 These commands run on a Linux MicroK8s node from a checkout containing the chart.
-Substitute your own values. You need:
+They use `tasmotamatter` as both the example Helm release name and namespace;
+substitute the actual names for your installation. You need:
 
 - MicroK8s with the `helm3` and `hostpath-storage` add-ons, an MQTT broker, and
   an image built from a version that includes this chart and maintenance feature.
@@ -303,12 +304,31 @@ Substitute your own values. You need:
    Readiness only verifies the web listener, not Matter or MQTT.
 
 For an **upgrade**, first make and independently retain the backup described
-below, record the current image and `sudo microk8s helm3 history tasmotamatter
--n tasmotamatter`, and check the new image/chart and data compatibility. Update
-the image tag and any required settings in your values file, then run the same
-`helm3 upgrade --install` command from the matching chart checkout. Verify the
-Pod, MQTT, Matter controller and devices afterward. Normal upgrades retain the
-PVCs, but **Helm rollback does not restore their data**. Do not delete the PVCs
+below, record the current image and check the release history. Replace the
+example release name and namespace with your actual values:
+
+```bash
+sudo microk8s helm3 history tasmotamatter -n tasmotamatter
+```
+
+Confirm the output identifies the intended existing release; if not, stop.
+Check the new image, chart and stored data for compatibility, then update the
+image tag and any required settings in your values file. Review the existing
+and new chart values: `--reuse-values` retains previous values, so newly required
+chart settings may need to be supplied explicitly. From the repository root
+of the matching chart checkout, upgrade the existing release:
+
+```bash
+sudo microk8s helm3 upgrade tasmotamatter ./charts/tasmotamatter \
+  --namespace tasmotamatter --reuse-values \
+  --values /path/to/microk8s-values.yaml --wait --timeout 5m
+```
+
+This deliberately omits `--install`: if the release does not exist in the
+specified namespace, Helm fails instead of creating it. A wrong name could
+still target a different existing release, so verify both. Check the Pod, MQTT,
+Matter controller and devices afterward. Normal upgrades retain the PVCs, but
+**Helm rollback does not restore their data**. Do not delete the PVCs
 when troubleshooting. If restoring an older version and its matching backup,
 first stop the bridge in maintenance, roll back to an image that honors the
 persistent maintenance marker, then restore before starting it. If that image
