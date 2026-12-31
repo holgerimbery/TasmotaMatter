@@ -1,24 +1,33 @@
-import '@matter/nodejs';
-import '@matter/node/load';
-import '@matter/node';
-import { TasmotaBridge } from './bridge.js';
 import dotenv from 'dotenv';
+import { BridgeRuntime } from './runtime.js';
 import { startWebServer } from './web.js';
+import { BackupService } from './backup.js';
 
 dotenv.config();
-
-console.log('Starting Tasmota Matter Bridge...');
-
-
-const bridge = new TasmotaBridge();
-bridge.start().then(async () => {
-    await startWebServer(() => bridge.status, {
-        pairingCode: () => bridge.pairingCode,
-        qrPairingCode: () => bridge.qrPairingCode,
-        discoveries: () => bridge.discoveries,
-        setDevicePower: (id, expected, on) => bridge.setDevicePower(id, expected, on),
-    });
-}).catch((err) => {
-    console.error('Failed to start bridge:', err);
-    process.exit(1);
+const runtime = new BridgeRuntime();
+const backups = new BackupService(runtime);
+runtime.beforeStart = () => backups.recover();
+const web = await startWebServer(() => ({ ...runtime.snapshot.status, phase: runtime.phase }), {
+    pairingCode: () => runtime.snapshot.pairingCode,
+    qrPairingCode: () => runtime.snapshot.qrPairingCode,
+    discoveries: () => runtime.snapshot.discoveries,
+    setDevicePower: (id, expected, on) => runtime.setDevicePower(id, expected, on),
+    maintenance: backups,
 });
+let exiting = false;
+async function shutdown() {
+    if (exiting) return;
+    exiting = true;
+    web.close();
+    try {
+        await runtime.stop();
+        process.exit(0);
+    } catch (error) {
+        console.error('Shutdown failed:', error);
+        process.exit(1);
+    }
+}
+process.on('SIGTERM', () => void shutdown());
+process.on('SIGINT', () => void shutdown());
+void backups.isMaintenance().then(paused => runtime.start(paused))
+    .catch(error => console.error('Bridge startup failed; maintenance interface remains available:', error));

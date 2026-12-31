@@ -1,0 +1,44 @@
+# Build the feature image first; published older images do not contain maintenance.
+image:
+  repository: holgerimbery/tasmotamatter
+  tag: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+hostNetwork: true
+nodeSelector: {}
+tolerations: []
+affinity: {}
+credentials:
+  # Required: create this Secret separately. No credentials in Helm values/history.
+  # Keys: WEB_USERNAME, WEB_PASSWORD; optional MQTT_USERNAME, MQTT_PASSWORD.
+  existingSecret: ""
+mqtt:
+  brokerUrl: mqtt://mqtt.default.svc.cluster.local:1883
+web:
+  host: "0.0.0.0"
+  port: 8080
+  secureCookie: false
+service:
+  type: ClusterIP
+  port: 8080
+persistence:
+  matter:
+    existingClaim: ""
+    size: 1Gi
+    storageClass: null
+  config:
+    existingClaim: ""
+    size: 128Mi
+    storageClass: null
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    memory: 512Mi
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  host: ""
+  tls: []

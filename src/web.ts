@@ -5,6 +5,7 @@ import QRCode from 'qrcode';
 import { DeviceConfigStore } from './config.js';
 import { AdminInventory, normalizeMac } from './admin.js';
 import { DiscoveryRecord } from './tasmota.js';
+import { BackupService, MAX_ARCHIVE } from './backup.js';
 
 interface BridgeStatus {
     name: string;
@@ -26,6 +27,7 @@ interface WebOptions {
     discoveries?: () => DiscoveryRecord[];
     setDevicePower?: (id: string, expected: boolean, on: boolean) => Promise<void>;
     adminInventory?: AdminInventory;
+    maintenance?: BackupService;
 }
 
 const assets = new Map([
@@ -36,6 +38,8 @@ const assets = new Map([
     ['/login', ['login.html', 'text/html; charset=utf-8']],
     ['/style.css', ['style.css', 'text/css; charset=utf-8']],
     ['/app.js', ['app.js', 'text/javascript; charset=utf-8']],
+    ['/maintenance', ['maintenance.html', 'text/html; charset=utf-8']],
+    ['/maintenance.js', ['maintenance.js', 'text/javascript; charset=utf-8']],
 ]);
 const MAX_BODY = 1024 * 1024;
 
@@ -64,13 +68,13 @@ function respond(res: ServerResponse, status: number, body: string, type = 'text
     res.end(body);
 }
 
-async function readBody(req: IncomingMessage) {
+async function readBody(req: IncomingMessage, limit = MAX_BODY) {
     let size = 0;
     const chunks: Buffer[] = [];
     for await (const chunk of req) {
         const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
         size += bytes.length;
-        if (size > MAX_BODY) return undefined;
+        if (size > limit) return undefined;
         chunks.push(bytes);
     }
     return Buffer.concat(chunks).toString('utf8');
@@ -98,6 +102,7 @@ export async function startWebServer(status: () => BridgeStatus, options: WebOpt
     const cookieName = 'tasmota_session';
     const sessionLifetime = 12 * 60 * 60 * 1000;
     const cookieAttributes = `HttpOnly; SameSite=Strict; Path=/${secureCookie ? '; Secure' : ''}`;
+    let activeMutations = 0;
     const server = createServer(async (req, res) => {
         res.setHeader('Cache-Control', 'no-store');
         res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -109,7 +114,8 @@ export async function startWebServer(status: () => BridgeStatus, options: WebOpt
         const expires = sessions.get(token);
         const authenticated = expires !== undefined && expires > Date.now();
         if (expires !== undefined && !authenticated) sessions.delete(token);
-        const protectedPath = path?.startsWith('/api/admin/') || path === '/editor' || path === '/editor-old' || path === '/editor.js' ||
+        const protectedPath = path?.startsWith('/api/admin/') || path === '/maintenance' || path === '/maintenance.js' ||
+            path === '/editor' || path === '/editor-old' || path === '/editor.js' ||
             path === '/api/devices' || path === '/api/pairing' || path === '/api/pairing/qr' ||
             path === '/api/logout';
         if (protectedPath) {
@@ -118,7 +124,7 @@ export async function startWebServer(status: () => BridgeStatus, options: WebOpt
                 return;
             }
             if (!authenticated) {
-                if ((path === '/editor' || path === '/editor-old') && req.method === 'GET') {
+                if ((path === '/editor' || path === '/editor-old' || path === '/maintenance') && req.method === 'GET') {
                     res.writeHead(303, { Location: '/login' });
                     res.end();
                     return;
@@ -127,8 +133,81 @@ export async function startWebServer(status: () => BridgeStatus, options: WebOpt
                 return;
             }
         }
+        const maintenancePath = path?.startsWith('/api/admin/maintenance');
+        const mutation = protectedPath && req.method !== 'GET' && !maintenancePath && path !== '/api/logout';
+        if (mutation && options.maintenance && (options.maintenance.busy || options.maintenance.runtime.phase !== 'running')) {
+            respond(res, 409, 'Bridge maintenance is active. Restart the bridge before changing devices.');
+            return;
+        }
+        if (mutation) activeMutations++;
         try {
-            if (path === '/api/login' && req.method === 'POST') {
+            if (maintenancePath) {
+                const maintenance = options.maintenance;
+                if (!maintenance) { respond(res, 503, 'Maintenance is unavailable.'); return; }
+                if (path === '/api/admin/maintenance' && req.method === 'GET') {
+                    respond(res, 200, JSON.stringify(maintenance.state), 'application/json; charset=utf-8');
+                    return;
+                }
+                if (req.method !== 'POST') { respond(res, 405, 'Use POST for maintenance operations.'); return; }
+                if (!sameOrigin(req) || req.headers['content-type'] !== 'application/json') {
+                    respond(res, 403, 'A same-origin JSON request is required.'); return;
+                }
+                if (!secureCookie || new URL(req.headers.origin!).protocol !== 'https:') {
+                    respond(res, 403, 'Maintenance requires HTTPS and WEB_SECURE_COOKIE=true.'); return;
+                }
+                const text = await readBody(req, Math.ceil(MAX_ARCHIVE * 4 / 3) + 4096);
+                if (text === undefined) { respond(res, 413, 'Backup upload is too large.'); return; }
+                let input: unknown;
+                try { input = JSON.parse(text); } catch { respond(res, 400, 'Invalid maintenance request.'); return; }
+                if (!input || typeof input !== 'object') { respond(res, 400, 'Invalid maintenance request.'); return; }
+                try {
+                    await maintenance.exclusive(async () => {
+                        if (activeMutations) throw new Error('Wait for device operations to complete before maintenance.');
+                        switch (path) {
+                            case '/api/admin/maintenance/stop':
+                                await maintenance.stop(); break;
+                            case '/api/admin/maintenance/start':
+                                await maintenance.start(); break;
+                            case '/api/admin/maintenance/backup': {
+                                if (!('passphrase' in input) || typeof input.passphrase !== 'string') throw new Error('Provide a backup passphrase.');
+                                const archive = await maintenance.backup(input.passphrase);
+                                res.writeHead(200, {
+                                    'Content-Type': 'application/octet-stream',
+                                    'Content-Disposition': 'attachment; filename="tasmotamatter.tmbackup"',
+                                });
+                                res.end(archive);
+                                return;
+                            }
+                            case '/api/admin/maintenance/inspect':
+                            case '/api/admin/maintenance/restore':
+                                if ((path.endsWith('/restore') && (!('confirmed' in input) || input.confirmed !== true)) ||
+                                    !('archive' in input) || typeof input.archive !== 'string' ||
+                                    !('passphrase' in input) || typeof input.passphrase !== 'string' ||
+                                    input.archive.length > Math.ceil(MAX_ARCHIVE * 4 / 3)) {
+                                    throw new Error('Provide an archive and passphrase; restore requires confirmation.');
+                                }
+                                if (path.endsWith('/inspect')) {
+                                    const info = await maintenance.inspect(Buffer.from(input.archive, 'base64'), input.passphrase);
+                                    respond(res, 200, JSON.stringify(info), 'application/json; charset=utf-8');
+                                    return;
+                                }
+                                await maintenance.restore(Buffer.from(input.archive, 'base64'), input.passphrase);
+                                break;
+                            case '/api/admin/maintenance/rollback':
+                            case '/api/admin/maintenance/discard':
+                                if (!('confirmed' in input) || input.confirmed !== true) throw new Error('Explicit confirmation is required.');
+                                if (path.endsWith('/rollback')) await maintenance.rollback();
+                                else await maintenance.discardRollback();
+                                break;
+                            default: respond(res, 404, 'Unknown maintenance operation.'); return;
+                        }
+                        respond(res, 200, JSON.stringify(maintenance.state), 'application/json; charset=utf-8');
+                    });
+                } catch (error) {
+                    console.error('Maintenance request failed:', error);
+                    respond(res, 409, (error as Error).message);
+                }
+            } else if (path === '/api/login' && req.method === 'POST') {
                 if (!username || !password) {
                     respond(res, 503, 'Device editing is disabled. Configure WEB_USERNAME and WEB_PASSWORD.');
                     return;
@@ -307,6 +386,8 @@ export async function startWebServer(status: () => BridgeStatus, options: WebOpt
             console.error('Web request failed:', error);
             if (!res.headersSent) respond(res, 500, 'Unable to process request. Check bridge logs.');
             else res.destroy();
+        } finally {
+            if (mutation) activeMutations--;
         }
     });
     await new Promise<void>((resolve, reject) => {

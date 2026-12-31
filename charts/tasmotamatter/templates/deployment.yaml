@@ -1,0 +1,108 @@
+{{- if and (eq .Values.web.host "127.0.0.1") (not .Values.hostNetwork) }}
+{{- fail "web.host=127.0.0.1 requires hostNetwork=true for Kubernetes health probes" }}
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "tasmotamatter.name" . }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "tasmotamatter.selector" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "tasmotamatter.selector" . | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 120
+      hostNetwork: {{ .Values.hostNetwork }}
+      dnsPolicy: {{ ternary "ClusterFirstWithHostNet" "ClusterFirst" .Values.hostNetwork }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: bridge
+          image: "{{ .Values.image.repository }}:{{ required "Set image.tag to a built image containing this chart's application version" .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          ports:
+            - name: web
+              containerPort: {{ .Values.web.port }}
+              protocol: TCP
+          env:
+            - name: MQTT_BROKER_URL
+              value: {{ .Values.mqtt.brokerUrl | quote }}
+            - name: WEB_HOST
+              value: {{ .Values.web.host | quote }}
+            - name: WEB_PORT
+              value: {{ .Values.web.port | quote }}
+            - name: WEB_SECURE_COOKIE
+              value: {{ .Values.web.secureCookie | quote }}
+            - name: MATTER_STORAGE_PATH
+              value: /home/node/.matter
+            - name: DEVICES_FILE
+              value: /app/config/devices.json
+            {{- $secret := required "Set credentials.existingSecret with WEB_USERNAME and WEB_PASSWORD" .Values.credentials.existingSecret }}
+            {{- range $key := list "WEB_USERNAME" "WEB_PASSWORD" "MQTT_USERNAME" "MQTT_PASSWORD" }}
+            - name: {{ $key }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secret }}
+                  key: {{ $key }}
+                  optional: {{ hasPrefix "MQTT_" $key }}
+            {{- end }}
+          volumeMounts:
+            - name: matter
+              mountPath: /home/node/.matter
+            - name: config
+              mountPath: /app/config
+          # A live maintenance website is healthy even with Matter stopped.
+          livenessProbe:
+            tcpSocket:
+              port: web
+              {{- if and .Values.hostNetwork (eq .Values.web.host "127.0.0.1") }}
+              host: 127.0.0.1
+              {{- end }}
+            initialDelaySeconds: 15
+            periodSeconds: 15
+          readinessProbe:
+            tcpSocket:
+              port: web
+              {{- if and .Values.hostNetwork (eq .Values.web.host "127.0.0.1") }}
+              host: 127.0.0.1
+              {{- end }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+      volumes:
+        - name: matter
+          persistentVolumeClaim:
+            claimName: {{ default (printf "%s-matter" (include "tasmotamatter.name" .)) .Values.persistence.matter.existingClaim }}
+        - name: config
+          persistentVolumeClaim:
+            claimName: {{ default (printf "%s-config" (include "tasmotamatter.name" .)) .Values.persistence.config.existingClaim }}

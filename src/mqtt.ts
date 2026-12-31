@@ -12,6 +12,11 @@ export class TasmotaMqttClient extends EventEmitter {
         return this.client.connected;
     }
 
+    async close() {
+        await this.client.endAsync(true);
+        this.removeAllListeners();
+    }
+
     constructor() {
         super();
         const brokerUrl = process.env.MQTT_BROKER_URL || 'mqtt://localhost';
