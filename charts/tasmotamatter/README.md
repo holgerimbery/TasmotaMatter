@@ -76,6 +76,78 @@ The cluster-check script below currently requires separately configured
 standalone `kubectl` and `helm` executables; the `microk8s` subcommands alone
 are not detected.
 
+### Testing images on an existing MicroK8s bridge
+
+Every push to a `feature/**` branch runs **Publish test image**. After tests
+pass, it publishes a Docker Hub image for ARM64 and AMD64 tagged
+`test-<full-commit-sha>-<run-id>-<attempt>`. Find the exact image name in the
+successful GitHub Actions run summary. Tags are unique per run; this workflow
+does not update `latest` or release tags. It uses the repository's existing
+`DOCKERHUB_TOKEN` secret and publishes the image to the Docker Hub repository
+with its existing visibility. Branches with another name need a manual
+workflow dispatch; GitHub exposes manual dispatch only after the workflow exists
+on the default branch. The workflow never runs on pull request events.
+
+Testing on the active bridge causes an interruption and can change Matter
+state, device configuration, or physical devices. **Before upgrading**, make
+and independently retain a backup with the currently running image, record its
+image/tag and Helm revision, and check that the target image can use that state.
+The web backup requires HTTPS and maintenance mode; leaving maintenance starts
+the original bridge again. Never run a second bridge with the same identity.
+Backups exclude credentials and the separate HTTPS proxy's CA.
+
+On the MicroK8s node, substitute the actual namespace and release name. These
+read-only commands show the release history and deployed image:
+
+```bash
+sudo microk8s helm3 history tasmotamatter -n tasmotamatter-test
+sudo microk8s kubectl -n tasmotamatter-test get deployment \
+  tasmotamatter-tasmotamatter -o jsonpath='{.spec.template.spec.containers[0].image}{"\n"}'
+```
+
+Record the current **deployed** revision and verify that its exact image is
+available before continuing. For the existing installation, the baseline image
+was imported locally as `tasmotamatter:feature-f37fd72-20261231143342`; it is
+**not** a published release image. Retain its image archive and the offline
+backup separately, and do not prune the node's image. If the image must be
+re-imported after cleanup, use `sudo microk8s ctr image import IMAGE.tar`.
+
+To try a published test image, use the same compatible chart checkout and copy
+the **exact tag** from the successful Actions summary:
+
+```bash
+sudo microk8s helm3 upgrade tasmotamatter ./charts/tasmotamatter \
+  -n tasmotamatter-test --reuse-values \
+  --set image.repository=holgerimbery/tasmotamatter \
+  --set image.tag=TEST_TAG_FROM_ACTIONS \
+  --wait --timeout 5m
+sudo microk8s kubectl -n tasmotamatter-test get pods,pvc -o wide
+```
+
+This reuses the existing claims, credentials, networking and proxy settings;
+the Pod is recreated. Check the HTTPS status endpoint, MQTT connectivity,
+controller and devices after startup: Helm readiness checks only the web
+listener. A failed upgrade or failed checks require inspection; do not delete
+the PVCs. The chart and image must be compatible with the existing release.
+
+To return to the exact recorded revision, after checking data compatibility:
+
+```bash
+sudo microk8s helm3 history tasmotamatter -n tasmotamatter-test
+sudo microk8s helm3 rollback tasmotamatter RECORDED_REVISION \
+  -n tasmotamatter-test --wait --timeout 5m
+sudo microk8s kubectl -n tasmotamatter-test get pods,pvc -o wide
+```
+
+**Helm rollback does not restore persistent data.** If the test image changed
+the data format, the older image might not start or might misbehave: stop the
+bridge and restore the matching pre-test backup using a compatible version
+before resuming. Restoring discards changes made since the backup. A Helm
+rollback returns to the image recorded in that revision, not necessarily a
+released image. Use a published release only after verifying that release
+supports the existing state and chart; in particular, `v0.3.0` predates the
+current maintenance feature. Recheck the controller after any rollback.
+
 `hostNetwork` shares the node's ports: two bridges on the same node or another
 service using the web or Matter port can conflict. `ReadWriteOnce` is not a
 distributed lock. Never run multiple bridges with the same Matter identity or

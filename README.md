@@ -195,6 +195,9 @@ Read its prerequisites and build an image from this revision before installing;
 published images from earlier releases do not include maintenance. The chart does
 not change the existing Docker or standalone deployments.
 
+For development images and rollback on an existing MicroK8s installation, see
+[Testing images on an existing MicroK8s bridge](charts/tasmotamatter/README.md#testing-images-on-an-existing-microk8s-bridge).
+
 ## Backup, restore, and migration
 
 Configure both web credentials and an HTTPS reverse proxy, set
