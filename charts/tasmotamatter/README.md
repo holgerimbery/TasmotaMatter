@@ -78,6 +78,9 @@ are not detected.
 
 ### Testing images on an existing MicroK8s bridge
 
+For an operational checklist and interactive MicroK8s image-switching script,
+see [`scripts/kubernetes/README.md`](../../scripts/kubernetes/README.md).
+
 Every push to a `feature/**` branch runs **Publish test image**. After tests
 pass, it publishes a Docker Hub image for ARM64 and AMD64 tagged
 `test-<full-commit-sha>-<run-id>-<attempt>`. Find the exact image name in the
