@@ -3,17 +3,25 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Device admin preview · TasmotaMatter</title>
+  <title>Device management · TasmotaMatter</title>
   <link rel="stylesheet" href="/style.css">
   <script src="/app.js" defer></script>
   <script src="/admin-preview.js" defer></script>
 </head>
 <body>
   <div class="shell">
-    <header><a class="brand" href="/">Tasmota<span class="accent">Matter</span></a><span class="badge">Private test</span></header>
+    <header>
+      <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span><span></span></span><span>Tasmota<span class="accent">Matter</span></span></a>
+      <div class="header-actions">
+        <button id="theme" class="theme" type="button" aria-label="Toggle light and dark mode">◐ <span>Theme</span></button>
+        <button id="logout" class="secondary" type="button">Sign out</button>
+      </div>
+    </header>
     <main>
-      <h1>Device admin <span class="accent">preview</span></h1>
-      <p class="lead">Changes affect real devices. Nothing is restarted automatically.</p>
+      <a class="back" href="/">← Bridge overview</a>
+      <div class="eyebrow">DEVICE MANAGEMENT</div>
+      <h1>Make your devices <span class="accent">feel at home.</span></h1>
+      <p class="lead">Edit your device configuration below. Changes are validated before saving.</p>
       <section class="panel" aria-labelledby="pairing-title">
         <div class="panel-heading"><div><h2 id="pairing-title">Matter setup code</h2><p>Scan the QR code or enter the manual code for initial commissioning.</p></div><span class="badge">Protected</span></div>
         <img id="pairing-qr" class="pairing-qr" alt="Matter pairing QR code" hidden>

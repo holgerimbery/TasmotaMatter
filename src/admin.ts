@@ -144,8 +144,9 @@ export class AdminInventory {
         }
         this.devices.delete(id);
         for (const field of ['FriendlyName1', 'DeviceName'] as const) {
-            const result = object(await this.sendCommand(device.ip, `${field} ${name}`));
-            if (result?.[field] !== name) {
+            await this.sendCommand(device.ip, `${field} ${name}`);
+            const result = await this.probe(device.ip);
+            if (result.id !== id || (field === 'FriendlyName1' ? result.name : result.deviceName) !== name) {
                 throw new Error(`${field} was not confirmed. A name may have changed; scan again to check both names.`);
             }
         }

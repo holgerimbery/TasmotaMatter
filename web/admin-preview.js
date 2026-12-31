@@ -67,9 +67,10 @@ function render() {
         const powerButton = document.createElement('button');
         powerButton.type = 'button';
         powerButton.className = 'power-toggle';
-        powerButton.textContent = `⏻ ${knownPower ? (power ? 'On' : 'Off') : 'Unknown'}`;
+        powerButton.textContent = `⏻ ${powerPending.has(row.id) ? 'Updating…' : knownPower ? (power ? 'On' : 'Off') : 'Unknown'}`;
         powerButton.disabled = !knownPower;
-        powerButton.setAttribute('aria-label', knownPower ? `${name}: turn ${power ? 'off' : 'on'}` : `${name}: power state unknown`);
+        powerButton.setAttribute('aria-label', powerPending.has(row.id) ? `${name}: updating power state` :
+            knownPower ? `${name}: turn ${power ? 'off' : 'on'}` : `${name}: power state unknown`);
         powerButton.addEventListener('click', () => setPower(row.id, power));
         nameCell.append(powerButton);
         const ip = row.lan?.ip || row.discovery?.ip || '';
@@ -116,7 +117,19 @@ async function setPower(id, current) {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ id, expected: current, on: !current }),
         });
-        result = 'Power command sent; waiting for the device to report its state.';
+        for (let attempt = 0; attempt < 20; attempt++) {
+            const response = await request('/api/admin/inventory');
+            inventory = await response.json();
+            mqttRefreshFailed = false;
+            const device = inventory.discoveries.find(item => normalize(item.id) === id);
+            if (inventory.mqttConnected && device?.availability === 'online' && device.controllable &&
+                device.power === !current) {
+                result = 'Device reported the new power state.';
+                break;
+            }
+            await new Promise(resolve => setTimeout(resolve, 250));
+        }
+        result ||= 'Power command sent, but the device did not confirm the new state. Refresh and check the device.';
     } catch (error) {
         result = `Power command could not be confirmed: ${error.message}`;
     } finally {
