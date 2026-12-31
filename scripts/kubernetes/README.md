@@ -64,7 +64,91 @@ bash microk8s-image.sh status tasmotamatter-test tasmotamatter
 This prints the configured bridge image, Helm history, Pods and PVCs. The script
 uses `sudo microk8s`; it does not need a standalone `kubectl` or `helm`.
 
-### 2. Switch to a test or compatible release image
+### 2. Prepare independent storage and retain the current image
+
+The upgrade script saves an encrypted **data backup** locally and copies it to
+an independent directory before it switches images. Separately, retain the
+**current container image** so it can be re-imported if it is no longer
+available on the node. The image archive does not contain the bridge's data.
+
+#### Prepare an external backup directory
+
+For example, connect a USB drive that already has a Linux filesystem supporting
+Unix ownership and permissions. Inspect its name, size and mount point:
+
+```bash
+lsblk -o NAME,SIZE,FSTYPE,LABEL,MOUNTPOINTS
+```
+
+Identify the external drive carefully and mount it if necessary. **Do not format
+it.** The following example assumes it is already mounted at `/mnt/usb`;
+replace that path with the actual mount point. Run these commands in the same
+shell:
+
+```bash
+USB_MOUNT=/mnt/usb
+mountpoint -q "$USB_MOUNT" &&
+BACKUP_DIR="$USB_MOUNT/tasmotamatter-backup" &&
+sudo mkdir "$BACKUP_DIR" &&
+sudo chown "$(id -u):$(id -g)" "$BACKUP_DIR" &&
+chmod 700 "$BACKUP_DIR" &&
+printf 'Backup directory: %s\n' "$BACKUP_DIR"
+```
+
+These commands create a **new** directory; they do not change ownership of an
+existing one. If it already exists, use a different name or an existing private,
+writable directory on that drive. Stop if a command fails. When the upgrade
+script prompts for the independent backup directory, enter the printed path.
+The script requires a different filesystem from its local backup directory,
+but that alone does not prove the storage is physically independent: do not use
+another partition on the node's disk. Keep the drive safe outside the node after
+the backup is complete. A secure, independently hosted network mount can also
+be used if it supports the required permissions.
+
+#### Retain the current image
+
+Use the image and deployed revision printed by `status` above. If you already
+have the matching image archive, retain a verified copy on independent storage.
+Otherwise list the images available to MicroK8s:
+
+```bash
+sudo microk8s ctr images ls
+```
+
+Find the **exact reference in the first column** that matches the current
+configured image. For the original locally imported baseline, the list can be
+filtered with:
+
+```bash
+sudo microk8s ctr images ls | grep -F 'feature-f37fd72-20261231143342'
+```
+
+The current image may have changed; do not assume the baseline is still active.
+In the same shell, replace the placeholder with the exact reference from the
+list, and use the `$BACKUP_DIR` prepared above:
+
+```bash
+IMAGE_REF='REPLACE_WITH_EXACT_IMAGE_REFERENCE'
+test "$IMAGE_REF" != 'REPLACE_WITH_EXACT_IMAGE_REFERENCE' &&
+mountpoint -q "$USB_MOUNT" &&
+test -d "$BACKUP_DIR" &&
+IMAGE_ARCHIVE=$(mktemp "$HOME/tasmotamatter-previous-image-XXXXXXXX.tar") &&
+sudo microk8s ctr images export "$IMAGE_ARCHIVE" "$IMAGE_REF" &&
+tar -tf "$IMAGE_ARCHIVE" >/dev/null &&
+IMAGE_COPY=$(mktemp "$BACKUP_DIR/previous-image-XXXXXXXX.tar") &&
+cp "$IMAGE_ARCHIVE" "$IMAGE_COPY" &&
+cmp -s "$IMAGE_ARCHIVE" "$IMAGE_COPY" &&
+printf 'Local image: %s\nIndependent image copy: %s\n' "$IMAGE_ARCHIVE" "$IMAGE_COPY"
+```
+
+Stop if any command fails; only the final message confirms that the two archive
+files were created and compared successfully. Record the reference, revision
+and paths. A matching copy and readable tar archive do not prove the image will
+run; verify recovery on a separate system when possible. During recovery the
+image can be imported with `sudo microk8s ctr image import IMAGE.tar`. Do not
+re-import or change the running bridge merely to prepare the backup.
+
+### 3. Switch to a test or compatible release image
 
 Replace the repository and tag with the exact image you intend to run. The
 script refuses `latest`, creates a pre-upgrade encrypted backup through the
@@ -94,7 +178,7 @@ external copy and accompanying metadata use mode 0600. Record both printed
 paths, the revision and the passphrase securely. A disconnected or unwritable
 external destination prevents the upgrade.
 
-### 3. Return to the recorded revision and restore
+### 4. Return to the recorded revision and restore
 
 Give the backup archive path printed by the `upgrade` command and the saved
 Helm revision:
