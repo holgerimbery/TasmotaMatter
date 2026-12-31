@@ -46,7 +46,7 @@ test('scan and rename check identity and both names and verify both commands', a
             if (field === failField) return { [field]: 'different' };
             if (field === 'FriendlyName1') friendly = name;
             if (field === 'DeviceName') deviceName = name;
-            return { [field]: name };
+            return { result: 'accepted' };
         },
     );
     await assert.rejects(inventory.rename(id, 'New', 'Old', 'Device'), /Scan/);
@@ -77,10 +77,26 @@ test('scan and rename check identity and both names and verify both commands', a
     ]);
 });
 
-test('rename rejects success responses when a subsequent status does not confirm both names', async () => {
+test('rename rejects success responses when a subsequent status does not confirm the name', async () => {
     const inventory = new AdminInventory(
         async ip => ({ id: 'AABBCCDDEEFF', ip, name: 'Old', deviceName: 'Old', version: '14', seenAt: new Date().toISOString() }),
         async (_ip, command) => ({ [command.split(' ')[0]]: 'New' }),
+    );
+    await inventory.scan('192.168.1.0/30');
+    await assert.rejects(inventory.rename('AABBCCDDEEFF', 'New', 'Old', 'Old'), /FriendlyName1 was not confirmed/);
+    assert.equal(inventory.list.length, 0);
+});
+
+test('rename verifies both names after the second command', async () => {
+    let friendly = 'Old';
+    let deviceName = 'Old';
+    const inventory = new AdminInventory(
+        async ip => ({ id: 'AABBCCDDEEFF', ip, name: friendly, deviceName, version: '14', seenAt: new Date().toISOString() }),
+        async (_ip, command) => {
+            if (command.startsWith('FriendlyName1 ')) friendly = 'New';
+            else { deviceName = 'New'; friendly = 'Old'; }
+            return {};
+        },
     );
     await inventory.scan('192.168.1.0/30');
     await assert.rejects(inventory.rename('AABBCCDDEEFF', 'New', 'Old', 'Old'), /could not be verified/);
@@ -110,8 +126,16 @@ test('admin preview offers to fix a device name even when its friendly name matc
         lan: [{ id: 'AABBCCDDEEFF', name: 'Lamp', deviceName: 'Old device', ip: '192.168.1.1', version: '14', seenAt: new Date().toISOString() }],
         discoveries: [{ id: 'AABBCCDDEEFF', name: 'Lamp', availability: 'online', power: false, controllable: true }], mqttConnected: true,
     };
+    let powerReads = 0;
     const fetch = async (url, options = {}) => {
         calls.push({ url, options });
+        if (url === '/api/admin/power') {
+            inventory.discoveries[0].power = undefined;
+            inventory.discoveries[0].controllable = false;
+        } else if (url === '/api/admin/inventory' && powerReads++ === 2) {
+            inventory.discoveries[0].power = true;
+            inventory.discoveries[0].controllable = true;
+        }
         return { ok: true, headers: { get: () => '"revision"' }, json: async () => url === '/api/devices' ? config : inventory };
     };
     const script = await readFile(new URL('../web/admin-preview.js', import.meta.url), 'utf8');
@@ -119,7 +143,8 @@ test('admin preview offers to fix a device name even when its friendly name matc
     element('advanced-panel').hidden = true;
     runInNewContext(script, {
         document: { getElementById: element, createElement: () => new Element(), addEventListener() {}, dispatchEvent() {} },
-        fetch, structuredClone, TextEncoder, AbortController, Event, setInterval: callback => { poll = callback; },
+        fetch, structuredClone, TextEncoder, AbortController, Event,
+        setTimeout: callback => callback(), setInterval: callback => { poll = callback; },
     });
     await new Promise(resolve => setImmediate(resolve));
     const row = element('devices').children[0];
@@ -127,9 +152,15 @@ test('admin preview offers to fix a device name even when its friendly name matc
     assert.equal(row.children[2].textContent, 'Last reported: Online');
     const powerButton = row.children[0].children[0];
     assert.match(powerButton.textContent, /Off/);
-    await powerButton.handlers.click();
+    const powerAction = powerButton.handlers.click();
+    assert.match(element('devices').children[0].children[0].children[0].textContent, /Updating/);
+    await powerAction;
+    assert.match(element('devices').children[0].children[0].children[0].textContent, /On/);
     const powerRequest = calls.find(call => call.url === '/api/admin/power');
     assert.deepEqual(JSON.parse(powerRequest.options.body), { id: 'AABBCCDDEEFF', expected: false, on: true });
+    await element('devices').children[0].children[0].children[0].handlers.click();
+    assert.match(element('devices').children[0].children[0].children[0].textContent, /Unknown/);
+    assert.match(element('list-message').textContent, /did not confirm/);
     inventory.discoveries[0].availability = 'offline';
     await poll();
     assert.equal(element('devices').children[0].children[2].textContent, 'Last reported: Offline');
