@@ -4,6 +4,13 @@ Run these commands from this directory. The examples below use the current
 MicroK8s installation's namespace `tasmotamatter-test` and Helm release
 `tasmotamatter`. Replace them if your installation differs.
 
+Namespace names are chosen by the operator: `tasmotamatter` can be used for
+production and `tasmotamatter-test` for testing, but Kubernetes does not assign
+those roles automatically. The existing bridge in `tasmotamatter-test` controls
+real devices and must be treated as production. Separate namespaces do not
+isolate shared Matter identities, node ports, MQTT devices or physical devices.
+Never run two bridges with the same Matter identity.
+
 ## Production test-image checklist
 
 Testing an image restarts the live bridge and may change its Matter state or
@@ -73,15 +80,57 @@ available on the node. The image archive does not contain the bridge's data.
 
 #### Prepare an external backup directory
 
-For example, connect a USB drive that already has a Linux filesystem supporting
-Unix ownership and permissions. Inspect its name, size and mount point:
+For example, connect a USB drive with a Linux filesystem supporting Unix
+ownership and permissions. Inspect its name, size, transport and mount points,
+and check which device backs the system root:
 
 ```bash
-lsblk -o NAME,SIZE,FSTYPE,LABEL,MOUNTPOINTS
+lsblk -o NAME,PATH,SIZE,MODEL,TRAN,FSTYPE,LABEL,MOUNTPOINTS
+findmnt -no SOURCE /
 ```
 
-Identify the external drive carefully and mount it if necessary. **Do not format
-it.** The following example assumes it is already mounted at `/mnt/usb`;
+Identify the USB drive by its model, size and transport. Device names can
+change; do not assume `/dev/sda` is the USB drive. If the root device is a
+logical volume or its backing disk is unclear, stop and identify its underlying
+disks before proceeding.
+
+##### Optional: partition and format a USB stick
+
+Skip this step if the drive already has a suitable filesystem or contains data
+you want to keep. **Partitioning and formatting destroy all data on the
+selected drive. Selecting the wrong drive can destroy the system or other
+data.** Back up its contents first and proceed only after positively identifying
+the USB drive and confirming none of its partitions is in use. Unmount each
+mounted partition of that USB drive individually before starting, for example
+`sudo umount /dev/sdX1` only if that confirmed USB partition is mounted.
+
+The following is an example for a USB disk named `/dev/sdX`; replace both
+`/dev/sdX` and `/dev/sdX1` with the confirmed disk and its new partition.
+Never use the system disk:
+
+1. Run `sudo fdisk /dev/sdX`. In `fdisk`, enter `g` to create a GPT partition
+   table, then `n` and accept the defaults to create one partition using the
+   drive. Review the result with `p`; use `q` to quit without writing if
+   anything is wrong. Enter `w` only when certain to write the changes.
+2. Run `lsblk -f /dev/sdX` and verify the new partition's actual name. If it
+   does not appear, stop and resolve that before continuing.
+3. Format **that partition**, not the whole disk:
+
+   ```bash
+   sudo mkfs.ext4 -L TASMOTABACKUP /dev/sdX1
+   ```
+
+After confirming the partition is not already mounted and `/mnt/usb` is not
+already a mount point, mount the confirmed partition (replace the placeholder):
+
+```bash
+sudo mkdir -p /mnt/usb
+sudo mount /dev/sdX1 /mnt/usb
+findmnt -M /mnt/usb
+```
+
+For an already formatted drive, use its existing mount or mount its confirmed
+partition as above. The following example assumes it is mounted at `/mnt/usb`;
 replace that path with the actual mount point. Run these commands in the same
 shell:
 
