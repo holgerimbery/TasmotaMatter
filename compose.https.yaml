@@ -1,0 +1,32 @@
+services:
+  tasmotamatter:
+    environment:
+      WEB_HOST: 127.0.0.1
+      WEB_SECURE_COOKIE: "true"
+      WEB_USERNAME: ${WEB_USERNAME:?Set WEB_USERNAME in .env to enable HTTPS maintenance}
+      WEB_PASSWORD: ${WEB_PASSWORD:?Set WEB_PASSWORD in .env to enable HTTPS maintenance}
+
+  caddy:
+    image: caddy:2
+    profiles: [https]
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      CADDY_HTTPS_HOST: ${CADDY_HTTPS_HOST:?Set CADDY_HTTPS_HOST to the bridge IP or DNS name in .env}
+      CADDY_HTTPS_PORT: ${CADDY_HTTPS_PORT:-8443}
+      WEB_PORT: ${WEB_PORT:-8080}
+    volumes:
+      - type: bind
+        source: ./Caddyfile
+        target: /etc/caddy/Caddyfile
+        read_only: true
+        bind:
+          create_host_path: false
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  caddy_data:
+    name: tasmotamatter-caddy-data
+  caddy_config:
+    name: tasmotamatter-caddy-config

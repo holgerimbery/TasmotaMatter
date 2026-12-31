@@ -43,5 +43,10 @@ The named `tasmotamatter` volume preserves Matter pairing across container
 replacements; do not delete it unless you intend to reset pairing. Back up the
 volume and `config/devices.json` separately.
 
+Web backup and restore require an image that includes maintenance, web
+credentials and a trusted HTTPS reverse proxy. The repository's Docker Compose
+guide describes an optional Caddy setup; this `docker run` example does not
+enable HTTPS.
+
 The bridge uses a Matter test vendor ID; controller compatibility may vary.
 It exposes the first relay or power channel of each discovered device.

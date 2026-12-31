@@ -89,6 +89,9 @@ docker logs -f tasmotamatter
 Open `http://<bridge-host-ip>:8080`, sign in, and use the pairing QR or manual
 code for initial commissioning. Enable native Tasmota discovery with
 `SetOption19 0` and connect your devices to the same MQTT broker.
+The web backup and restore feature requires HTTPS; this `docker run` example
+does not configure it. Use a trusted reverse proxy or the optional Compose
+HTTPS setup below with a compatible image.
 
 The `tasmotamatter` volume retains Matter commissioning and endpoint data when
 the container is stopped, removed, or replaced. Keep it when updating; removing
@@ -128,6 +131,77 @@ The mutable `latest` tag is also available.
 
 The host must allow UDP 5353 (mDNS) and UDP 5540 (Matter). Check the firewall and make sure no other Matter service is competing for the same port.
 
+### Optional HTTPS for Docker Compose
+
+The optional Caddy proxy enables the maintenance page's encrypted web backup
+and restore. It is not started by the default Compose configuration. The
+application version must include maintenance; older released images do not.
+The proxy serves a locally trusted certificate and listens on the host network.
+Use it only on a trusted network, restrict access to HTTPS port 8443 with your
+firewall, and use strong web credentials.
+
+1. From a repository checkout containing `compose.yaml`, `compose.https.yaml`
+   and `Caddyfile`, edit the existing `.env` file. Set both web credentials
+   and the stable IP address or DNS name clients use to reach the Docker host:
+
+   ```env
+   WEB_USERNAME=your-username
+   WEB_PASSWORD=your-strong-password
+   CADDY_HTTPS_HOST=192.168.1.57
+   CADDY_HTTPS_PORT=8443
+   ```
+
+   Replace the example IP with your own host address, without `https://` or a
+   port. The HTTPS address must match the configured IP or DNS name. The proxy
+   uses `WEB_PORT` from `.env` (default `8080`) to reach the bridge on
+   `127.0.0.1`; ensure both ports are free. The override forces `WEB_HOST` to
+   `127.0.0.1` and `WEB_SECURE_COOKIE` to `true`, regardless of `.env`.
+   Other local processes on the host can still reach the HTTP backend.
+
+2. Start or update this Compose installation:
+
+   ```bash
+   docker compose -f compose.yaml -f compose.https.yaml --profile https up -d --build
+   docker compose -f compose.yaml -f compose.https.yaml --profile https ps
+   ```
+
+   Enabling HTTPS recreates the bridge container and briefly interrupts Matter
+   and MQTT. It retains the existing named Matter volume and the `./config`
+   directory from **this checkout**. Before switching from another checkout or
+   a `docker run` container, verify both storage locations match and stop the
+   old container; never run two bridges with the same identity.
+
+3. Export Caddy's **public** local CA certificate from the running proxy:
+
+   ```bash
+   docker compose -f compose.yaml -f compose.https.yaml --profile https exec -T caddy \
+     cat /data/caddy/pki/authorities/local/root.crt > tasmotamatter-caddy-root.crt &&
+   test -s tasmotamatter-caddy-root.crt &&
+   echo 'Public CA certificate exported.'
+   ```
+
+   If export fails, do not trust the empty file. Check the proxy logs with:
+
+   ```bash
+   docker compose -f compose.yaml -f compose.https.yaml --profile https logs caddy
+   ```
+
+   Retry when Caddy is ready. Transfer the
+   public certificate securely and install it as a trusted root on each browser
+   device, following that device's instructions. Trust it only on devices you
+   administer: this CA can issue certificates. **Never export or share the CA
+   private key.** Open `https://YOUR_HOST:8443`, using the configured host and
+   port, sign in, and select **Backup, restore and bridge maintenance**.
+
+The named volumes `tasmotamatter-caddy-data` and `tasmotamatter-caddy-config`
+persist Caddy's certificates and configuration across container recreation.
+Protect and separately back up the data volume: it contains the CA private key.
+Losing it generates a new CA that clients must trust again. Do not use
+`docker compose down -v`; it removes named volumes, including Matter state.
+For later updates or stopping this HTTPS setup, use **both** `-f` files and
+`--profile https` as above. Running the default Compose command instead removes
+the loopback/secure-cookie override and does not provide equivalent protection.
+
 ### Updating and persistent data
 
 From the repository directory, check the active branch and any local changes before pulling the latest version and rebuilding:
@@ -143,6 +217,8 @@ docker compose logs -f tasmotamatter
 ```
 
 `git pull` updates the current branch from its configured upstream. If it fails, resolve local changes or branch divergence before rebuilding. Docker Compose recreates the container when necessary.
+If you enabled the optional HTTPS profile, use its two-file `up` command above
+instead of the default `docker compose up` command.
 
 Two locations hold data that should survive updates:
 
