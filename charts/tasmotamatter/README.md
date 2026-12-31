@@ -44,6 +44,34 @@ or another secure provisioning method. Optional Secret keys `MQTT_USERNAME` and
 available in `values.yaml`; enabling an Ingress does not install a controller or
 obtain a certificate.
 
+### MicroK8s example
+
+On a MicroK8s node, use its bundled commands instead of standalone `kubectl` and
+`helm`. The example assumes a compatible image is already available on the node,
+the chart has been checked out, and the credentials Secret has been provisioned:
+
+```bash
+sudo microk8s kubectl create namespace home
+# Provision the tasmotamatter-credentials Secret in namespace home securely.
+sudo microk8s helm3 upgrade --install tasmotamatter ./charts/tasmotamatter \
+  --namespace home \
+  --set image.repository=MY_REGISTRY/tasmotamatter \
+  --set image.tag=MY_FEATURE_TAG \
+  --set credentials.existingSecret=tasmotamatter-credentials \
+  --set mqtt.brokerUrl=mqtt://MY_BROKER:1883
+sudo microk8s kubectl -n home get pods,pvc
+```
+
+For a locally built image, transfer the image archive securely and import it
+with `sudo microk8s ctr image import IMAGE.tar` on every node eligible to run the
+Pod. Use the same repository and tag in the chart. The MicroK8s hostpath
+storage class can supply the PVCs, but its data is node-local: protect the node
+and maintain independent backups. Enabling an Ingress is not required for
+installation, but an HTTPS reverse proxy remains necessary for maintenance.
+The cluster-check script below currently requires separately configured
+standalone `kubectl` and `helm` executables; the `microk8s` subcommands alone
+are not detected.
+
 `hostNetwork` shares the node's ports: two bridges on the same node or another
 service using the web or Matter port can conflict. `ReadWriteOnce` is not a
 distributed lock. Never run multiple bridges with the same Matter identity or
