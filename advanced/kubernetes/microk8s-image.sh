@@ -4,9 +4,9 @@ set -euo pipefail
 usage() {
   cat <<'EOF'
 Usage:
-  bash scripts/kubernetes/microk8s-image.sh status NAMESPACE RELEASE
-  bash scripts/kubernetes/microk8s-image.sh upgrade NAMESPACE RELEASE IMAGE_REPOSITORY IMAGE_TAG
-  bash scripts/kubernetes/microk8s-image.sh rollback NAMESPACE RELEASE REVISION BACKUP_ARCHIVE
+  bash advanced/kubernetes/microk8s-image.sh status NAMESPACE RELEASE
+  bash advanced/kubernetes/microk8s-image.sh upgrade NAMESPACE RELEASE IMAGE_REPOSITORY IMAGE_TAG
+  bash advanced/kubernetes/microk8s-image.sh rollback NAMESPACE RELEASE REVISION BACKUP_ARCHIVE
 
 Upgrade stops the bridge through its HTTPS maintenance API, downloads an
 encrypted backup and verifies a copy on a separate mounted filesystem before

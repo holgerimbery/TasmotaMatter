@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-const script = fileURLToPath(new URL('../scripts/kubernetes/microk8s-image.sh', import.meta.url));
+const script = fileURLToPath(new URL('../advanced/kubernetes/microk8s-image.sh', import.meta.url));
 
 async function fixture(t, options = {}) {
     const dir = await mkdtemp(join(tmpdir(), 'tasmota-microk8s-test-'));

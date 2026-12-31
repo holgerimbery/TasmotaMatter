@@ -1,4 +1,4 @@
-# Kubernetes scripts
+# Advanced Kubernetes tools
 
 Run these commands from this directory. The examples below use the current
 MicroK8s installation's namespace `tasmotamatter-test` and Helm release
@@ -19,7 +19,7 @@ actually published, compatible tag and run:
 git clone --branch YOUR_RELEASE_TAG --single-branch \
   https://github.com/holgerimbery/TasmotaMatter.git \
   ~/tasmotamatter-release &&
-cd ~/tasmotamatter-release/scripts/kubernetes
+cd ~/tasmotamatter-release/advanced/kubernetes
 ```
 
 If the directory already exists, choose another unused path. If you already

@@ -35,6 +35,8 @@ input { font: inherit; display: block; width: min(100%, 440px); color: var(--tex
 .pairing-qr[hidden] { display: none; }
 button, .button { cursor: pointer; }
 .theme, .secondary { color: var(--text); background: var(--surface); border: 1px solid var(--border); padding: 10px 15px; border-radius: 10px; font-weight: 600; }
+.editor-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.editor-tools a.secondary { display: inline-flex; align-items: center; text-decoration: none; }
 main { padding: 72px 0 40px; }
 .eyebrow { color: var(--blue); letter-spacing: .14em; font-size: 11px; font-weight: 800; }
 .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #45c99b; margin-right: 5px; }

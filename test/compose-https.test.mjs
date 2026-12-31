@@ -46,7 +46,7 @@ test('optional Compose HTTPS keeps defaults unchanged and protects the backend w
     assert.equal(secure.volumes.caddy_data.name, 'tasmotamatter-caddy-data');
     const missingCredentials = spawnSync(command, [...prefix, '--project-directory', root, '--env-file', envFile,
         '-f', 'compose.yaml', '-f', 'compose.https.yaml', '--profile', 'https', 'config', '--quiet'],
-    { encoding: 'utf8', env: { ...env, CADDY_HTTPS_HOST: '192.0.2.1' } });
+    { encoding: 'utf8', env: { ...env, CADDY_HTTPS_HOST: '192.0.2.1', WEB_PASSWORD: 'test-password' } });
     assert.notEqual(missingCredentials.status, 0);
     assert.match(missingCredentials.stderr, /WEB_USERNAME/);
 });

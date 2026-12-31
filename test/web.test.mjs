@@ -37,6 +37,7 @@ test('public status and authenticated configuration with validation and conflict
         assert.equal((await get('/')).status, 200);
         assert.equal((await fetch(origin + '/editor', { redirect: 'manual' })).status, 303);
         assert.equal((await fetch(origin + '/editor-old', { redirect: 'manual' })).status, 303);
+        assert.equal((await fetch(origin + '/maintenance', { redirect: 'manual' })).status, 303);
         assert.equal((await get('/api/devices')).status, 401);
         assert.equal((await get('/api/pairing')).status, 401);
         assert.equal((await get('/api/pairing/qr')).status, 401);
@@ -52,7 +53,10 @@ test('public status and authenticated configuration with validation and conflict
         const editorResponse = await get('/editor', { Cookie: cookie });
         assert.equal(editorResponse.status, 200);
         const packageVersion = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')).version;
-        assert.ok((await editorResponse.text()).includes(`<span id="app-version">${packageVersion}</span>`));
+        const editorHtml = await editorResponse.text();
+        assert.ok(editorHtml.includes(`<span id="app-version">${packageVersion}</span>`));
+        assert.match(editorHtml, /<a class="secondary" href="\/maintenance">Backup, restore and bridge maintenance<\/a>/);
+        assert.equal((await get('/maintenance', { Cookie: cookie })).status, 200);
         const oldEditor = await get('/editor-old', { Cookie: cookie });
         assert.equal(oldEditor.status, 200);
         assert.match(await oldEditor.text(), /<textarea id="devices" data-device-editor/);

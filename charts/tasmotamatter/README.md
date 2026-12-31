@@ -86,8 +86,8 @@ share a state volume between active bridges. Use node selectors as appropriate.
 Run from the repository root with an explicit context and namespace:
 
 ```bash
-bash scripts/kubernetes/check-cluster.sh --context MY_CONTEXT --namespace home
-bash scripts/kubernetes/check-cluster.sh --context MY_CONTEXT --namespace home \
+bash advanced/kubernetes/check-cluster.sh --context MY_CONTEXT --namespace home
+bash advanced/kubernetes/check-cluster.sh --context MY_CONTEXT --namespace home \
   --active --node MY_NODE --mqtt-host MY_BROKER --mqtt-port 1883 \
   --storage-class MY_STORAGE_CLASS
 ```

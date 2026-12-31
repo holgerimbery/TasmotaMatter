@@ -100,9 +100,149 @@ on the host. Back up both separately. The volume is shared with the Compose
 setup below: stop the existing container before switching deployment methods.
 Do not run two instances using the same volume or Matter port.
 
-To update, pull the desired version, stop and remove only the container, then
-repeat `docker run` with that version and the same volume and config directory.
-The mutable `latest` tag is also available.
+For updates, follow [Updating a published Docker image](#updating-a-published-docker-image).
+The mutable `latest` tag is also available, but an explicit release tag makes
+the version easier to identify and recover.
+
+### Updating a published Docker image
+
+These steps update the `docker run` installation above. They also allow a
+source-built Compose bridge using the **same** container name, volume, config
+directory and `.env` to move to a published image. After that switch, use
+`docker run` for the bridge, not `docker compose up` for the bridge: the
+repository's Compose file builds a source image. Keep the existing HTTPS
+proxy running independently. To continue updating a source-built Compose
+installation instead, follow [`advanced/docker/README.md`](advanced/docker/README.md).
+
+1. Verify the target release image exists for your CPU and supports your
+   stored data, HTTPS maintenance and persistent maintenance marker. Older
+   images without maintenance must not be used for this procedure. Select an
+   explicit tag and review the release notes; `v0.4.0` is only an example and
+   must not be used unless it is actually published and compatible. Keep any
+   other bridge with the same Matter identity stopped.
+2. Confirm you have a trusted HTTPS proxy, web credentials, a writable
+   independent backup destination and enough space for the image archive.
+   The proxy must reach the bridge's loopback HTTP listener; the optional Caddy
+   service can be started without recreating the bridge, from a checkout
+   containing the matching Compose files:
+
+   ```bash
+   docker compose -f compose.yaml -f compose.https.yaml --profile https \
+     up -d --no-deps caddy
+   ```
+
+   Set `WEB_USERNAME`, `WEB_PASSWORD`, `CADDY_HTTPS_HOST` and, if needed,
+   `CADDY_HTTPS_PORT` and `WEB_PORT` in that checkout's `.env`, as described in
+   [Optional HTTPS for Docker Compose](#optional-https-for-docker-compose).
+   Do not start a second proxy on an occupied port. If maintenance is not
+   available on the current image, use a separately verified **offline** backup
+   and migration procedure instead.
+3. Sign in to the maintenance page on the current bridge, select **Stop
+   bridge**, download a fresh encrypted backup and **Review archive**. Store
+   the archive independently of the Docker host and keep its passphrase
+   separately. Retain the current image and separately back up `.env`, proxy
+   certificates/configuration, and any other required files: the archive
+   contains Matter state and device configuration, not the entire host.
+4. On the Docker host, go to the installation directory. Inspect the old
+   container's mounts and restart policy, and confirm the named Matter volume
+   and config directory are the ones you intend to reuse:
+
+   ```bash
+   cd ~/tasmotamatter
+   docker inspect tasmotamatter --format \
+     '{{range .Mounts}}{{printf "%s name=%s source=%s destination=%s\n" .Type .Name .Source .Destination}}{{end}}'
+   docker inspect tasmotamatter --format 'restart policy={{.HostConfig.RestartPolicy.Name}}'
+   ```
+
+   The following commands assume the Matter volume is `tasmotamatter` mounted
+   at `/home/node/.matter`, and **this directory's** `config` is mounted at
+   `/app/config`. Stop if they differ; do not create or use an empty volume.
+   Ensure `.env` has the existing MQTT and web credentials and `WEB_PORT`,
+   if non-default. The commands below run in the same shell.
+5. Export the exact image currently used by the old container:
+
+   ```bash
+   OLD_IMAGE=$(docker inspect --format '{{.Image}}' tasmotamatter) &&
+   IMAGE_ARCHIVE=$(mktemp "$HOME/tasmotamatter-previous-image-XXXXXXXX.tar") &&
+   docker image save -o "$IMAGE_ARCHIVE" "$OLD_IMAGE" &&
+   tar -tf "$IMAGE_ARCHIVE" >/dev/null &&
+   printf 'Old image ID: %s\nImage archive: %s\n' "$OLD_IMAGE" "$IMAGE_ARCHIVE"
+   ```
+
+   For example, with an independent filesystem **already mounted** at
+   `/mnt/backup` and a private writable directory `/mnt/backup/tasmotamatter`,
+   copy and compare the archive:
+
+   ```bash
+   mountpoint -q /mnt/backup &&
+   IMAGE_COPY=$(mktemp /mnt/backup/tasmotamatter/previous-image-XXXXXXXX.tar) &&
+   cp "$IMAGE_ARCHIVE" "$IMAGE_COPY" &&
+   cmp -s "$IMAGE_ARCHIVE" "$IMAGE_COPY" &&
+   printf 'Verified copy: %s\n' "$IMAGE_COPY"
+   ```
+
+   Replace both paths with your actual independent mount and directory, and
+   verify it is truly separate from the host; a different mount alone does not
+   prove this. Retain the printed image ID and original restart policy. A
+   readable archive is not proof of a working restore; test recovery separately
+   when possible. If any step fails, stop.
+6. Pull the verified target image, then stop and rename the existing container
+   without deleting it or its volumes. Choose an unused fallback name:
+
+   ```bash
+   docker pull holgerimbery/tasmotamatter:YOUR_RELEASE_TAG &&
+   docker stop tasmotamatter &&
+   docker update --restart=no tasmotamatter &&
+   docker rename tasmotamatter tasmotamatter-previous
+   ```
+
+   Replace `YOUR_RELEASE_TAG` with the actual compatible tag. If the pull or
+   any subsequent command fails, stop and investigate; do not continue. If
+   `tasmotamatter-previous` already exists, choose another unused name and
+   record it. Leave that old container stopped.
+7. Start the new container with the **same** storage and environment. These
+   explicit web settings restrict HTTP to the local proxy and require secure
+   cookies:
+
+   ```bash
+   docker run -d --name tasmotamatter \
+     --network host --restart unless-stopped \
+     -v tasmotamatter:/home/node/.matter \
+     -v "$PWD/config:/app/config" \
+     --env-file .env -e WEB_HOST=127.0.0.1 -e WEB_SECURE_COOKIE=true \
+     holgerimbery/tasmotamatter:YOUR_RELEASE_TAG &&
+   docker ps --filter name=tasmotamatter
+   ```
+
+   Open the HTTPS maintenance page and confirm the new app is **stopped in
+   maintenance** before selecting **Start bridge**. Verify MQTT, the controller
+   and devices. Keep the independent backup, passphrase, old image and stopped
+   old container until recovery is confirmed.
+
+If the upgrade fails, **do not start both containers**. Stop the new bridge in
+maintenance and inspect logs. If it cannot be stopped cleanly or the old image
+does not support maintenance, use a separately verified offline recovery
+procedure. If the new container exists and is stopped in maintenance, and the
+original container is still named `tasmotamatter-previous`, return to it:
+
+```bash
+docker stop tasmotamatter &&
+docker update --restart=no tasmotamatter &&
+docker rename tasmotamatter tasmotamatter-failed &&
+docker rename tasmotamatter-previous tasmotamatter &&
+docker update --restart=unless-stopped tasmotamatter &&
+docker start tasmotamatter
+```
+
+Choose an unused name for the failed container. The example restores
+`unless-stopped`; use the recorded previous restart policy if different. If the
+old container or image is unavailable, see the
+[source-build recovery guide](advanced/docker/README.md#4-if-recovery-is-needed).
+After the old app starts, confirm it is **still in maintenance**. If the old
+version cannot use the current data, restore the matching pre-update archive
+using that compatible app while stopped. Restore replaces changes made since the
+backup; resolve any retained restore rollback copy deliberately first. Only
+then start the bridge and verify it.
 
 ### Build with Docker Compose
 
@@ -204,21 +344,12 @@ the loopback/secure-cookie override and does not provide equivalent protection.
 
 ### Updating and persistent data
 
-From the repository directory, check the active branch and any local changes before pulling the latest version and rebuilding:
-
-Before starting, ensure the configured `tasmotamatter` volume contains your existing
-Matter pairing data; an empty volume will make the bridge appear unpaired.
-
-```bash
-cd ~/tasmotatomatter
-git status
-git pull --ff-only && docker compose up -d --build
-docker compose logs -f tasmotamatter
-```
-
-`git pull` updates the current branch from its configured upstream. If it fails, resolve local changes or branch divergence before rebuilding. Docker Compose recreates the container when necessary.
-If you enabled the optional HTTPS profile, use its two-file `up` command above
-instead of the default `docker compose up` command.
+For a complete source-build update and recovery checklist, see
+[`advanced/docker/README.md`](advanced/docker/README.md). Check the active branch,
+compatibility and backups before pulling or rebuilding. Never assume a new
+checkout's `config` directory contains the existing device configuration.
+For example, if the original checkout is at `~/tasmotatomatter`, run
+`cd ~/tasmotatomatter`; use the actual path for your installation.
 
 Two locations hold data that should survive updates:
 

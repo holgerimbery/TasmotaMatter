@@ -16,7 +16,7 @@ if [[ "$1" == lint ]]; then chart=$2; else chart=$3; fi
 `);
     await chmod(join(dir, 'kubectl'), 0o755);
     await chmod(join(dir, 'helm'), 0o755);
-    const script = fileURLToPath(new URL('../scripts/kubernetes/check-cluster.sh', import.meta.url));
+    const script = fileURLToPath(new URL('../advanced/kubernetes/check-cluster.sh', import.meta.url));
     const result = spawnSync('bash', [script, '--context', 'test', '--namespace', 'home'], {
         encoding: 'utf8', env: { ...process.env, PATH: `${dir}:${process.env.PATH}` },
     });
