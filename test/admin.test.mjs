@@ -132,6 +132,31 @@ test('admin preview offers to fix a device name even when its friendly name matc
     });
 });
 
+test('shared pairing panel loads on the admin preview without treating its device table as the editor', async () => {
+    const qr = { hidden: true, handlers: {}, addEventListener(event, handler) { this.handlers[event] = handler; } };
+    const pairing = { textContent: '' };
+    const error = { textContent: '' };
+    const elements = { '#pairing-code': pairing, '#pairing-qr': qr, '#pairing-qr-error': error, '#devices': {} };
+    const requests = [];
+    const script = await readFile(new URL('../web/app.js', import.meta.url), 'utf8');
+    runInNewContext(script, {
+        document: { documentElement: { dataset: {} }, querySelector: selector => elements[selector] ?? null },
+        localStorage: { getItem: () => null },
+        fetch: async url => {
+            requests.push(url);
+            return { ok: true, json: async () => ({ manualPairingCode: '12345678901' }) };
+        },
+    });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(requests, ['/api/pairing']);
+    assert.equal(pairing.textContent, '12345678901');
+    assert.equal(qr.src, '/api/pairing/qr');
+    qr.handlers.load();
+    assert.equal(qr.hidden, false);
+    qr.handlers.error();
+    assert.equal(error.textContent, 'Pairing QR code is unavailable.');
+});
+
 test('admin preview is opt-in, authenticated, same-origin and checks configuration revisions', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'tasmota-admin-test-'));
     const store = new DeviceConfigStore(join(directory, 'devices.json'));
@@ -167,7 +192,12 @@ test('admin preview is opt-in, authenticated, same-origin and checks configurati
         });
         const cookie = login.headers.get('set-cookie').split(';')[0];
         const headers = { Cookie: cookie, Origin: origin, 'Content-Type': 'application/json' };
-        assert.equal((await fetch(origin + '/admin-preview', { headers })).status, 200);
+        const preview = await fetch(origin + '/admin-preview', { headers });
+        assert.equal(preview.status, 200);
+        const html = await preview.text();
+        assert.match(html, /src="\/app\.js"/);
+        assert.match(html, /id="pairing-qr"/);
+        assert.match(html, /id="pairing-code"/);
         assert.equal((await fetch(origin + '/admin-preview.js', { headers })).status, 200);
         assert.equal((await fetch(origin + '/api/admin/scan', {
             method: 'POST', headers: { ...headers, Origin: 'http://evil.example' },

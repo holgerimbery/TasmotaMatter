@@ -270,6 +270,7 @@ and restart the bridge (recreate the container when using Compose). Sign in at
 `/login`, then navigate directly to `/admin-preview`. Remove the flag and restart
 to disable the page. Do not expose the HTTP interface to the internet; use a trusted
 network or an HTTPS reverse proxy. The page and its APIs require the existing login.
+The protected Matter setup QR and manual codes are also shown on this page.
 
 Enter an explicitly chosen private IPv4 subnet between `/24` and `/30` and select
 **Find devices**. The bridge sends Tasmota `Status 0` HTTP requests on port 80 to
