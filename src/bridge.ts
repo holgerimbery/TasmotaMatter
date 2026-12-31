@@ -32,7 +32,7 @@ export function bridgeOptions() {
  * Resolves once the broker is connected and no discovery message has arrived for `quietMs`,
  * or after `timeoutMs` so that an unreachable broker does not block startup.
  */
-export function waitForDiscovery(mqtt: EventEmitter, quietMs = 3000, timeoutMs = 60000) {
+export function waitForDiscovery(mqtt: EventEmitter, quietMs = 3000, timeoutMs = 60000, signal?: AbortSignal) {
     return new Promise<void>(resolve => {
         let quiet: NodeJS.Timeout | undefined;
         const restart = () => {
@@ -47,6 +47,7 @@ export function waitForDiscovery(mqtt: EventEmitter, quietMs = 3000, timeoutMs =
             clearTimeout(limit);
             mqtt.off('connected', restart);
             mqtt.off('message', onMessage);
+            signal?.removeEventListener('abort', done);
             resolve();
         };
         const limit = setTimeout(() => {
@@ -55,10 +56,15 @@ export function waitForDiscovery(mqtt: EventEmitter, quietMs = 3000, timeoutMs =
         }, timeoutMs);
         mqtt.on('connected', restart);
         mqtt.on('message', onMessage);
+        signal?.addEventListener('abort', done, { once: true });
+        if (signal?.aborted) done();
     });
 }
 
 export class TasmotaBridge {
+    private stopping = false;
+    private operations = new Set<Promise<unknown>>();
+    private shutdown = new AbortController();
     private server: ServerNode | undefined;
     private aggregator: Endpoint<typeof AggregatorEndpoint> | undefined;
     private mqttClient: TasmotaMqttClient | undefined;
@@ -94,12 +100,25 @@ export class TasmotaBridge {
 
     constructor() { }
 
+    prepareStop() {
+        this.stopping = true;
+        this.shutdown.abort();
+    }
+
+    async stop() {
+        this.prepareStop();
+        await this.mqttClient?.close();
+        await Promise.all([...this.operations]);
+        await this.server?.close();
+    }
+
     async start() {
         const store = new DeviceConfigStore();
         store.load();
 
         // Initialize Matter configuration
         this.server = await ServerNode.create(bridgeOptions());
+        if (this.stopping) return;
 
         this.aggregator = new Endpoint(AggregatorEndpoint, { id: 'tasmota-devices' });
         await this.server.add(this.aggregator);
@@ -111,19 +130,28 @@ export class TasmotaBridge {
 
         const adding: Promise<void>[] = [];
         manager.on('device', (device: TasmotaDevice) => {
-            adding.push(this.addDeviceToBridge(device).then(() => manager.setMatterState(device.config.id, 'exposed')).catch(err => {
+            if (this.stopping) return;
+            const operation = this.addDeviceToBridge(device).then(() => manager.setMatterState(device.config.id, 'exposed')).catch(err => {
                 manager.setMatterState(device.config.id, 'failed');
                 console.error(`Failed to add device ${device.config.id}:`, err);
-            }));
+            });
+            adding.push(operation);
+            this.track(operation);
         });
 
         // Controllers remove accessories that are missing once the bridge is online,
         // so add the devices known to the broker before starting the Matter server.
-        await waitForDiscovery(mqttClient);
+        await waitForDiscovery(mqttClient, 3000, 60000, this.shutdown.signal);
         await Promise.all(adding);
 
+        if (this.stopping) return;
         await this.server.start();
         console.log('Matter Bridge Server started');
+    }
+
+    private track(operation: Promise<unknown>) {
+        this.operations.add(operation);
+        void operation.finally(() => this.operations.delete(operation));
     }
 
     private async addDeviceToBridge(tasmotaDevice: TasmotaDevice) {
@@ -135,9 +163,11 @@ export class TasmotaBridge {
         await this.aggregator.add(endpoint);
         let pending: Promise<unknown> = Promise.resolve();
         const enqueue = (change: () => unknown) => {
+            if (this.stopping) return;
             pending = pending.then(change).catch(error => {
                 console.error(`Failed to update Matter state for ${tasmotaDevice.config.id}:`, error);
             });
+            this.track(pending);
         };
         // A label persisted by an earlier run would otherwise win over a renamed device.
         enqueue(() => endpoint.set({

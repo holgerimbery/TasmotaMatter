@@ -31,7 +31,8 @@ the ISC license in its package metadata.
 - **Local operation:** Uses MQTT for communication with Tasmota devices and does not depend on a cloud service for bridge operation.
 - **Reliable state synchronization:** Keeps the first Tasmota power channel in sync using MQTT status and telemetry, including support for custom topic prefixes and reconnects.
 - **Matter bridge metadata:** Advertises bridged-device names and identifiers through the appropriate Matter clusters and uses an aggregator topology.
-- **Docker support:** Includes a non-root container, Linux Docker Compose configuration, and persistent storage for Matter commissioning data.
+- **Deployment:** Supports direct Node.js, Linux Docker Compose, and an optional Kubernetes Helm chart with persistent storage.
+- **Backup and restore:** The authenticated maintenance page can stop the bridge and transfer encrypted backups between deployments.
 - **Command-forwarding tests:** Includes tests covering the forwarding of Matter commands to Tasmota.
 - **Web interface:** Displays bridge status and offers authenticated device configuration editing.
 
@@ -185,6 +186,50 @@ started manually from `main`, which updates `latest`. The image is available
 only after a successful publishing run. Docker selects the appropriate
 architecture automatically when pulling it. The workflow also updates the
 Docker Hub description from `DOCKERHUB.md`.
+
+## Kubernetes (Helm)
+
+The optional chart is in [`charts/tasmotamatter`](charts/tasmotamatter/README.md).
+It uses separate persistent volumes for Matter state and device configuration.
+Read its prerequisites and build an image from this revision before installing;
+published images from earlier releases do not include maintenance. The chart does
+not change the existing Docker or standalone deployments.
+
+## Backup, restore, and migration
+
+Configure both web credentials and an HTTPS reverse proxy, set
+`WEB_SECURE_COOKIE=true`, then sign in and open **Backup, restore and bridge
+maintenance**. The app itself serves HTTP; the proxy must terminate HTTPS. Never
+expose its HTTP port to untrusted networks. Maintenance operations require an
+HTTPS browser origin and secure cookies. Existing pairing and configuration pages
+retain their normal settings.
+
+1. Select **Stop bridge**. MQTT and Matter stop while the website stays up;
+   maintenance mode persists across process or Pod restarts.
+2. Enter a passphrase of 12-128 characters and download the encrypted backup.
+   The passphrase is not stored; losing it makes the backup unrecoverable.
+3. On the target, use the same application version, set up MQTT separately,
+   stop its bridge, and review the archive with its passphrase before restoring.
+   Restore replaces the target's Matter identity and `devices.json` and keeps
+   an unencrypted rollback copy on the target's persistent storage.
+4. Ensure the source bridge is stopped before starting the target. Verify MQTT
+   discovery, device settings, and controller connectivity. Once satisfied, stop
+   the target and discard the rollback copy; otherwise stop it and roll back.
+
+Archives contain the Matter namespace for `tasmota-bridge` and the active
+`DEVICES_FILE` (including a custom standalone path). They do not include `.env`,
+MQTT/web credentials, broker retained messages, other files in `/app/config`, or
+custom Matter environment configuration. Reconfigure those separately. The
+archive format is versioned, encrypted with a passphrase, and bounded to 16 MiB;
+only backups from the same application and Matter library versions are accepted.
+Limit access to archives and rollback copies, which contain sensitive Matter
+state. No automatic migration between library versions is supported.
+
+Restoring paired state should preserve the bridge identity even if its IP changes,
+but controller rediscovery depends on IPv6 and mDNS; verify with your controller.
+The source and target must not run simultaneously with the same identity. Take
+an additional offline backup before a first migration; do not rely on rollback
+as a substitute for independently stored backups.
 
 ## Node.js installation
 

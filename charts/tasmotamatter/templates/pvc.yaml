@@ -1,0 +1,20 @@
+{{- range $key := list "matter" "config" }}
+{{- $storage := index $.Values.persistence $key }}
+{{- if not $storage.existingClaim }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "tasmotamatter.name" $ }}-{{ $key }}
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: ["ReadWriteOnce"]
+  {{- if ne $storage.storageClass nil }}
+  storageClassName: {{ $storage.storageClass | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ $storage.size }}
+{{- end }}
+{{- end }}
