@@ -1,9 +1,10 @@
 import { strict as assert } from 'node:assert';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { AdminInventory, scanAddresses } from '../dist/admin.js';
+import { runInNewContext } from 'node:vm';
+import { AdminInventory, parseStatus, scanAddresses } from '../dist/admin.js';
 import { DeviceConfigStore } from '../dist/config.js';
 import { startWebServer } from '../dist/web.js';
 
@@ -16,33 +17,119 @@ test('LAN scanning is restricted to small private IPv4 subnets', () => {
     }
 });
 
-test('scan and rename require a recent matching device and explicit device confirmation', async () => {
+test('Tasmota status exposes both names and rejects incomplete responses', () => {
+    const status = {
+        StatusNET: { Mac: 'AA:BB:CC:DD:EE:FF' }, StatusFWR: { Version: '14' },
+        Status: { FriendlyName: ['Lamp'], DeviceName: 'Switch' },
+    };
+    const device = parseStatus('192.168.1.1', status);
+    assert.equal(device.name, 'Lamp');
+    assert.equal(device.deviceName, 'Switch');
+    assert.throws(() => parseStatus('192.168.1.1', { ...status, Status: { FriendlyName: ['Lamp'] } }));
+});
+
+test('scan and rename check identity and both names and verify both commands', async () => {
     let id = 'AABBCCDDEEFF';
+    let friendly = 'Old';
+    let deviceName = 'Device';
+    let failField;
     const commands = [];
     const inventory = new AdminInventory(
         async ip => {
             if (ip.endsWith('.2')) throw new Error('unreachable');
-            return { id, ip, name: 'Old', version: '14', seenAt: new Date().toISOString() };
+            return { id, ip, name: friendly, deviceName, version: '14', seenAt: new Date().toISOString() };
         },
         async (ip, command) => {
             commands.push({ ip, command });
-            return { FriendlyName1: command === 'FriendlyName1 New' ? 'New' : 'different' };
+            const [field, ...parts] = command.split(' ');
+            const name = parts.join(' ');
+            if (field === failField) return { [field]: 'different' };
+            if (field === 'FriendlyName1') friendly = name;
+            if (field === 'DeviceName') deviceName = name;
+            return { [field]: name };
         },
     );
-    await assert.rejects(inventory.rename(id, 'New', 'Old'), /Scan/);
+    await assert.rejects(inventory.rename(id, 'New', 'Old', 'Device'), /Scan/);
     const result = await inventory.scan('192.168.1.0/30');
     assert.equal(result.found.length, 1);
     assert.equal(result.unreachable, 1);
     id = '112233445566';
-    await assert.rejects(inventory.rename('AABBCCDDEEFF', 'New', 'Old'), /different device/);
+    await assert.rejects(inventory.rename('AABBCCDDEEFF', 'New', 'Old', 'Device'), /different device/);
     assert.equal(commands.length, 0);
     id = 'AABBCCDDEEFF';
-    await assert.rejects(inventory.rename(id, 'New', 'Stale'), /name changed/);
-    await assert.rejects(inventory.rename(id, 'Other', 'Old'), /did not confirm/);
-    assert.equal(inventory.list[0].name, 'Old');
-    await inventory.rename(id, 'New', 'Old');
+    await assert.rejects(inventory.rename(id, 'New', 'Stale', 'Device'), /name changed/);
+    await assert.rejects(inventory.rename(id, 'New', 'Old', 'Stale'), /name changed/);
+    assert.equal(commands.length, 0);
+    failField = 'DeviceName';
+    await assert.rejects(inventory.rename(id, 'New', 'Old', 'Device'), /DeviceName was not confirmed/);
+    assert.equal(friendly, 'New');
+    assert.equal(deviceName, 'Device');
+    assert.equal(inventory.list.length, 0);
+    await assert.rejects(inventory.rename(id, 'New', 'New', 'Device'), /Scan/);
+    failField = undefined;
+    await inventory.scan('192.168.1.0/30');
+    await inventory.rename(id, 'New', 'New', 'Device');
     assert.equal(inventory.list[0].name, 'New');
-    assert.deepEqual(commands.at(-1), { ip: '192.168.1.1', command: 'FriendlyName1 New' });
+    assert.equal(inventory.list[0].deviceName, 'New');
+    assert.deepEqual(commands.slice(-2), [
+        { ip: '192.168.1.1', command: 'FriendlyName1 New' },
+        { ip: '192.168.1.1', command: 'DeviceName New' },
+    ]);
+});
+
+test('rename rejects success responses when a subsequent status does not confirm both names', async () => {
+    const inventory = new AdminInventory(
+        async ip => ({ id: 'AABBCCDDEEFF', ip, name: 'Old', deviceName: 'Old', version: '14', seenAt: new Date().toISOString() }),
+        async (_ip, command) => ({ [command.split(' ')[0]]: 'New' }),
+    );
+    await inventory.scan('192.168.1.0/30');
+    await assert.rejects(inventory.rename('AABBCCDDEEFF', 'New', 'Old', 'Old'), /could not be verified/);
+    assert.equal(inventory.list.length, 0);
+});
+
+test('admin preview offers to fix a device name even when its friendly name matches', async () => {
+    class Element {
+        children = [];
+        handlers = {};
+        value = '';
+        textContent = '';
+        addEventListener(event, handler) { this.handlers[event] = handler; }
+        append(child) { this.children.push(child); }
+        replaceChildren() { this.children = []; }
+        scrollIntoView() {}
+    }
+    const elements = new Map();
+    const element = id => {
+        if (!elements.has(id)) elements.set(id, new Element());
+        return elements.get(id);
+    };
+    const calls = [];
+    const config = { devices: { AABBCCDDEEFF: { name: 'Lamp' } } };
+    const inventory = {
+        lan: [{ id: 'AABBCCDDEEFF', name: 'Lamp', deviceName: 'Old device', ip: '192.168.1.1', version: '14', seenAt: new Date().toISOString() }],
+        discoveries: [], mqttConnected: true,
+    };
+    const fetch = async (url, options = {}) => {
+        calls.push({ url, options });
+        return { ok: true, headers: { get: () => '"revision"' }, json: async () => url === '/api/devices' ? config : inventory };
+    };
+    const script = await readFile(new URL('../web/admin-preview.js', import.meta.url), 'utf8');
+    runInNewContext(script, {
+        document: { getElementById: element, createElement: () => new Element() },
+        fetch, structuredClone, TextEncoder, AbortController,
+    });
+    await new Promise(resolve => setImmediate(resolve));
+    const row = element('devices').children[0];
+    assert.match(row.children[0].textContent, /device name: Old device/);
+    row.children.at(-1).children[0].handlers.click();
+    element('edit-form').handlers.submit({ preventDefault() {} });
+    assert.match(element('preview').textContent, /Device name: Old device → Lamp/);
+    await element('confirm').handlers.click();
+    const request = calls.find(call => call.url === '/api/admin/rename');
+    assert.deepEqual(JSON.parse(request.options.body), {
+        id: 'AABBCCDDEEFF', name: 'Lamp', expectedName: 'Lamp',
+        expectedDeviceName: 'Old device', confirmed: true,
+    });
 });
 
 test('admin preview is opt-in, authenticated, same-origin and checks configuration revisions', async () => {
@@ -54,7 +141,7 @@ test('admin preview is opt-in, authenticated, same-origin and checks configurati
     const adminInventory = {
         list: [],
         scan: async cidr => ({ found: [], scanned: scanAddresses(cidr).length, unreachable: 2 }),
-        rename: async (id, name, expectedName) => { renamed.push({ id, name, expectedName }); },
+        rename: async (id, name, expectedName, expectedDeviceName) => { renamed.push({ id, name, expectedName, expectedDeviceName }); },
     };
     let server = await startWebServer(status, {
         host: '127.0.0.1', port: 0, username: 'admin', password: 'secret', store,
@@ -94,14 +181,15 @@ test('admin preview is opt-in, authenticated, same-origin and checks configurati
         const rename = (body, revision = version) => fetch(origin + '/api/admin/rename', {
             method: 'POST', headers: { ...headers, 'If-Match': revision }, body: JSON.stringify(body),
         });
-        assert.equal((await rename({ id: 'AABBCCDDEEFF', name: 'New', expectedName: 'Old', confirmed: false })).status, 400);
-        assert.equal((await rename({ id: 'AABBCCDDEEFF', name: 'Bad;command', expectedName: 'Old', confirmed: true })).status, 400);
+        assert.equal((await rename({ id: 'AABBCCDDEEFF', name: 'New', expectedName: 'Old', expectedDeviceName: 'Device', confirmed: false })).status, 400);
+        assert.equal((await rename({ id: 'AABBCCDDEEFF', name: 'New', expectedName: 'Old', confirmed: true })).status, 400);
+        assert.equal((await rename({ id: 'AABBCCDDEEFF', name: 'Bad;command', expectedName: 'Old', expectedDeviceName: 'Device', confirmed: true })).status, 400);
         await writeFile(store.path, '{"devices":{"AABBCCDDEEFF":{}}}');
-        assert.equal((await rename({ id: 'AABBCCDDEEFF', name: 'New', expectedName: 'Old', confirmed: true })).status, 409);
+        assert.equal((await rename({ id: 'AABBCCDDEEFF', name: 'New', expectedName: 'Old', expectedDeviceName: 'Device', confirmed: true })).status, 409);
         assert.equal(renamed.length, 0);
         const current = await fetch(origin + '/api/devices', { headers });
-        assert.equal((await rename({ id: 'AA:BB:CC:DD:EE:FF', name: 'New', expectedName: 'Old', confirmed: true }, current.headers.get('etag'))).status, 200);
-        assert.deepEqual(renamed, [{ id: 'AABBCCDDEEFF', name: 'New', expectedName: 'Old' }]);
+        assert.equal((await rename({ id: 'AA:BB:CC:DD:EE:FF', name: 'New', expectedName: 'Old', expectedDeviceName: 'Device', confirmed: true }, current.headers.get('etag'))).status, 200);
+        assert.deepEqual(renamed, [{ id: 'AABBCCDDEEFF', name: 'New', expectedName: 'Old', expectedDeviceName: 'Device' }]);
     } finally {
         await new Promise(resolve => server.close(resolve));
         await rm(directory, { recursive: true, force: true });

@@ -49,13 +49,16 @@ function addCell(tr, text) {
 function render() {
     $('devices').replaceChildren();
     const query = $('search').value.toLowerCase();
-    const devices = rows().filter(row => [row.id, row.settings.name, row.lan?.name, row.discovery?.name,
+    const devices = rows().filter(row => [row.id, row.settings.name, row.lan?.name, row.lan?.deviceName, row.discovery?.name,
         row.lan?.ip, row.discovery?.ip].some(value => value?.toLowerCase().includes(query)));
     for (const row of devices) {
         const tr = document.createElement('tr');
         const name = row.settings.name || row.lan?.name || row.discovery?.name || row.id;
-        const deviceName = row.lan?.name || row.discovery?.name;
-        addCell(tr, deviceName && name !== deviceName ? `${name} (device: ${deviceName})` : name);
+        const friendlyName = row.lan?.name || row.discovery?.name;
+        const differences = [];
+        if (friendlyName && name !== friendlyName) differences.push(`friendly name 1: ${friendlyName}`);
+        if (row.lan && name !== row.lan.deviceName) differences.push(`device name: ${row.lan.deviceName || '(empty)'}`);
+        addCell(tr, differences.length ? `${name} (${differences.join('; ')})` : name);
         const ip = row.lan?.ip || row.discovery?.ip || '';
         addCell(tr, ip || 'Unknown');
         addCell(tr, row.discovery ? (inventory.mqttConnected ? 'Discovery received; current state unknown' :
@@ -147,14 +150,15 @@ $('edit-form').addEventListener('submit', event => {
         message('edit-message', 'Use 1–32 UTF-8 bytes, without leading/trailing spaces, semicolons or control characters.');
         return;
     }
-    const currentDeviceName = selected.lan?.name || selected.discovery?.name;
-    const rename = name !== currentDeviceName;
+    const currentFriendlyName = selected.lan?.name || selected.discovery?.name;
+    const rename = name !== currentFriendlyName || (selected.lan && name !== selected.lan.deviceName);
     if (rename && !selected.lan) {
         message('edit-message', 'Scan the device before changing its name. Devices requiring web authentication cannot be renamed here.');
         return;
     }
     draft = { name, type: $('device-type').value, exclude: !$('device-included').checked, rename };
-    $('preview').textContent = `Device: ${selected.id}\nDevice name: ${currentDeviceName || 'unknown'} → ${name}${rename ? '' : ' (unchanged)'}\nMatter name: ${selected.settings.name || '(default)'} → ${name}\nMatter type: ${selected.settings.type || 'light'} → ${draft.type}\nMatter inclusion: ${selected.settings.exclude ? 'excluded' : 'included'} → ${draft.exclude ? 'excluded' : 'included'}\n\nMatter changes require a bridge restart.`;
+    const deviceName = selected.lan ? (selected.lan.deviceName || '(empty)') : 'unknown (scan to check)';
+    $('preview').textContent = `Device: ${selected.id}\nFriendly name 1: ${currentFriendlyName || 'unknown'} → ${name}\nDevice name: ${deviceName}${selected.lan ? ` → ${name}` : ''}\nMatter name: ${selected.settings.name || '(default)'} → ${name}\nMatter type: ${selected.settings.type || 'light'} → ${draft.type}\nMatter inclusion: ${selected.settings.exclude ? 'excluded' : 'included'} → ${draft.exclude ? 'excluded' : 'included'}\n\nMatter changes require a bridge restart.`;
     $('edit-form').hidden = true;
     $('confirmation').hidden = false;
     message('edit-message', '');
@@ -167,7 +171,8 @@ $('confirm').addEventListener('click', async () => {
         if (draft.rename) {
             await request('/api/admin/rename', {
                 method: 'POST', headers: { 'Content-Type': 'application/json', 'If-Match': editRevision },
-                body: JSON.stringify({ id: selected.id, name: draft.name, expectedName: selected.lan.name, confirmed: true }),
+                body: JSON.stringify({ id: selected.id, name: draft.name, expectedName: selected.lan.name,
+                    expectedDeviceName: selected.lan.deviceName, confirmed: true }),
             });
             renamed = true;
         }
@@ -182,7 +187,7 @@ $('confirm').addEventListener('click', async () => {
         message('list-message', 'Saved. Restart the bridge to apply Matter changes.');
     } catch (error) {
         $('edit-panel').hidden = true;
-        const result = `${renamed ? 'Device confirmed its new name; the Matter configuration save could not be confirmed. ' : ''}${error.message} Refresh, check both names and retry.`;
+        const result = `${renamed ? 'Device confirmed both names; the Matter configuration save could not be confirmed. ' : ''}${error.message} Scan again, check both device names and the Matter configuration, and retry.`;
         try { await refresh(); } catch (refreshError) { message('scan-message', refreshError.message); }
         message('list-message', result);
     } finally {

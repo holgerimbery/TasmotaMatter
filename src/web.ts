@@ -226,6 +226,8 @@ export async function startWebServer(status: () => BridgeStatus, options: WebOpt
                 try { input = JSON.parse(text ?? ''); } catch { respond(res, 400, 'Invalid rename request'); return; }
                 if (!input || typeof input !== 'object' || !('id' in input) || !('name' in input) ||
                     !('confirmed' in input) || !('expectedName' in input) || typeof input.expectedName !== 'string' ||
+                    !('expectedDeviceName' in input) || typeof input.expectedDeviceName !== 'string' ||
+                    input.expectedDeviceName.length > 256 ||
                     !input.expectedName || input.expectedName.length > 256 ||
                     input.confirmed !== true || typeof input.id !== 'string' ||
                     !normalizeMac(input.id) || typeof input.name !== 'string' || !input.name.trim() ||
@@ -238,10 +240,10 @@ export async function startWebServer(status: () => BridgeStatus, options: WebOpt
                     respond(res, 409, 'Configuration changed since loading. Reload before saving.'); return;
                 }
                 try {
-                    await inventory.rename(normalizeMac(input.id)!, input.name, input.expectedName);
-                    respond(res, 200, 'Device confirmed its new name');
+                    await inventory.rename(normalizeMac(input.id)!, input.name, input.expectedName, input.expectedDeviceName);
+                    respond(res, 200, 'Device confirmed both names');
                 } catch (error) {
-                    respond(res, 502, `Name change was not confirmed: ${(error as Error).message}`);
+                    respond(res, 502, `Name change was not confirmed; a name may have changed. Scan again and check both names. ${(error as Error).message}`);
                 }
             } else if (path === '/api/status' && req.method === 'GET') {
                 respond(res, 200, JSON.stringify(status()), 'application/json; charset=utf-8');

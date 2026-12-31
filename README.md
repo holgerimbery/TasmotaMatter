@@ -281,9 +281,12 @@ and native discovery (`SetOption19 0`); this preview does not configure MQTT or
 support device web passwords. The MQTT broker address must be reachable by the device.
 
 The form previews real changes before confirmation. It checks a freshly scanned
-device's MAC address before changing `FriendlyName1`, and separately saves Matter
-configuration with conflict detection. If either step cannot be confirmed, check
-both names and retry. A scan result is valid for renaming for five minutes. Matter
+device's MAC address and both existing names before changing `FriendlyName1` and
+`DeviceName`, verifies both names afterward, and separately saves Matter
+configuration with conflict detection. A scan is needed to check the device name
+even when its friendly name already matches. If a step cannot be confirmed, scan
+again and check both device names and the Matter configuration before retrying;
+one name may have changed even if the operation failed. A scan result is valid for renaming for five minutes. Matter
 changes require a manual bridge restart; changing type can replace the accessory in
 controllers. MQTT discovery may be retained and does not prove a device is online.
 Matter exposure does not prove that a controller has synchronized the accessory.
