@@ -5,6 +5,7 @@ export interface LanDevice {
     id: string;
     ip: string;
     name: string;
+    deviceName: string;
     version: string;
     seenAt: string;
 }
@@ -73,17 +74,21 @@ async function command(ip: string, value: string, signal?: AbortSignal): Promise
 }
 
 async function inspect(ip: string, signal?: AbortSignal): Promise<LanDevice> {
-    const response = object(await command(ip, 'Status 0', signal));
+    return parseStatus(ip, await command(ip, 'Status 0', signal));
+}
+
+export function parseStatus(ip: string, value: unknown): LanDevice {
+    const response = object(value);
     const network = object(response?.StatusNET);
     const firmware = object(response?.StatusFWR);
     const status = object(response?.Status);
     const id = typeof network?.Mac === 'string' ? normalizeMac(network.Mac) : undefined;
     const names = status?.FriendlyName;
     if (!id || typeof firmware?.Version !== 'string' || !Array.isArray(names) ||
-        typeof names[0] !== 'string' || !names[0]) {
+        typeof names[0] !== 'string' || !names[0] || typeof status?.DeviceName !== 'string') {
         throw new Error('Not a recognized Tasmota status response');
     }
-    return { id, ip, name: names[0], version: firmware.Version, seenAt: new Date().toISOString() };
+    return { id, ip, name: names[0], deviceName: status.DeviceName, version: firmware.Version, seenAt: new Date().toISOString() };
 }
 
 export class AdminInventory {
@@ -127,16 +132,27 @@ export class AdminInventory {
         }
     }
 
-    async rename(id: string, name: string, expectedName: string) {
+    async rename(id: string, name: string, expectedName: string, expectedDeviceName: string) {
         const device = this.devices.get(id);
         if (!device || Date.now() - Date.parse(device.seenAt) > 5 * 60 * 1000) {
             throw new Error('Scan the device again before changing its name.');
         }
         const current = await this.probe(device.ip);
         if (current.id !== id) throw new Error('The IP address now belongs to a different device. Scan again.');
-        if (current.name !== expectedName) throw new Error('The device name changed since the scan. Scan again.');
-        const result = object(await this.sendCommand(device.ip, `FriendlyName1 ${name}`));
-        if (result?.FriendlyName1 !== name) throw new Error('The device did not confirm the requested name. Scan again to check its state.');
-        this.devices.set(id, { ...current, name });
+        if (current.name !== expectedName || current.deviceName !== expectedDeviceName) {
+            throw new Error('A device name changed since the scan. Scan again.');
+        }
+        this.devices.delete(id);
+        for (const field of ['FriendlyName1', 'DeviceName'] as const) {
+            const result = object(await this.sendCommand(device.ip, `${field} ${name}`));
+            if (result?.[field] !== name) {
+                throw new Error(`${field} was not confirmed. A name may have changed; scan again to check both names.`);
+            }
+        }
+        const updated = await this.probe(device.ip);
+        if (updated.id !== id || updated.name !== name || updated.deviceName !== name) {
+            throw new Error('Both names could not be verified on the same device. Scan again to check its state.');
+        }
+        this.devices.set(id, updated);
     }
 }

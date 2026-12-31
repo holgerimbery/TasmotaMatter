@@ -68,6 +68,11 @@ export class TasmotaBridge {
         return this.manager?.discoveries ?? [];
     }
 
+    async setDevicePower(id: string, expected: boolean, on: boolean) {
+        if (!this.manager) throw new Error('Device manager is unavailable.');
+        await this.manager.setPower(id, expected, on);
+    }
+
     get status() {
         const options = bridgeOptions();
         return {

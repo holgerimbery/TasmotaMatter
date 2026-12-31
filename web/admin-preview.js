@@ -9,6 +9,8 @@ let draft;
 let editRevision;
 let editConfig;
 let scanController;
+let mqttRefreshFailed = false;
+const powerPending = new Set();
 
 const normalize = id => id.replace(/[:-]/g, '').toUpperCase();
 const message = (id, text) => { $(id).textContent = text; };
@@ -49,17 +51,34 @@ function addCell(tr, text) {
 function render() {
     $('devices').replaceChildren();
     const query = $('search').value.toLowerCase();
-    const devices = rows().filter(row => [row.id, row.settings.name, row.lan?.name, row.discovery?.name,
+    const devices = rows().filter(row => [row.id, row.settings.name, row.lan?.name, row.lan?.deviceName, row.discovery?.name,
         row.lan?.ip, row.discovery?.ip].some(value => value?.toLowerCase().includes(query)));
     for (const row of devices) {
         const tr = document.createElement('tr');
         const name = row.settings.name || row.lan?.name || row.discovery?.name || row.id;
-        const deviceName = row.lan?.name || row.discovery?.name;
-        addCell(tr, deviceName && name !== deviceName ? `${name} (device: ${deviceName})` : name);
+        const friendlyName = row.lan?.name || row.discovery?.name;
+        const differences = [];
+        if (friendlyName && name !== friendlyName) differences.push(`friendly name 1: ${friendlyName}`);
+        if (row.lan && name !== row.lan.deviceName) differences.push(`device name: ${row.lan.deviceName || '(empty)'}`);
+        const nameCell = addCell(tr, differences.length ? `${name} (${differences.join('; ')})` : name);
+        const power = row.discovery?.power;
+        const knownPower = !mqttRefreshFailed && inventory.mqttConnected && row.discovery?.availability === 'online' &&
+            row.discovery?.controllable && typeof power === 'boolean' && !powerPending.has(row.id);
+        const powerButton = document.createElement('button');
+        powerButton.type = 'button';
+        powerButton.className = 'power-toggle';
+        powerButton.textContent = `⏻ ${knownPower ? (power ? 'On' : 'Off') : 'Unknown'}`;
+        powerButton.disabled = !knownPower;
+        powerButton.setAttribute('aria-label', knownPower ? `${name}: turn ${power ? 'off' : 'on'}` : `${name}: power state unknown`);
+        powerButton.addEventListener('click', () => setPower(row.id, power));
+        nameCell.append(powerButton);
         const ip = row.lan?.ip || row.discovery?.ip || '';
         addCell(tr, ip || 'Unknown');
-        addCell(tr, row.discovery ? (inventory.mqttConnected ? 'Discovery received; current state unknown' :
-            'Broker disconnected; last discovery') : 'Unknown');
+        const availability = row.discovery?.availability;
+        const mqtt = mqttRefreshFailed ? 'Unknown · refresh failed' : !inventory.mqttConnected
+            ? 'Unknown · broker disconnected' : availability === 'online' ? 'Last reported: Online'
+                : availability === 'offline' ? 'Last reported: Offline' : 'Unknown';
+        addCell(tr, mqtt);
         let matter = row.discovery?.matter || 'Not confirmed';
         const discovery = row.discovery;
         if (discovery && ((row.settings.name ?? discovery.name) !== discovery.appliedName ||
@@ -88,6 +107,33 @@ function render() {
     message('list-message', devices.length ? `${devices.length} device(s).` : 'No devices found.');
 }
 
+async function setPower(id, current) {
+    powerPending.add(id);
+    render();
+    let result;
+    try {
+        await request('/api/admin/power', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id, expected: current, on: !current }),
+        });
+        result = 'Power command sent; waiting for the device to report its state.';
+    } catch (error) {
+        result = `Power command could not be confirmed: ${error.message}`;
+    } finally {
+        try {
+            const response = await request('/api/admin/inventory');
+            inventory = await response.json();
+            mqttRefreshFailed = false;
+        } catch (error) {
+            mqttRefreshFailed = true;
+            message('scan-message', `Could not refresh device state: ${error.message}`);
+        }
+        powerPending.delete(id);
+        render();
+        message('list-message', result);
+    }
+}
+
 async function refresh() {
     const [configResponse, inventoryResponse] = await Promise.all([
         request('/api/devices'), request('/api/admin/inventory'),
@@ -95,6 +141,7 @@ async function refresh() {
     revision = configResponse.headers.get('etag');
     config = await configResponse.json();
     inventory = await inventoryResponse.json();
+    mqttRefreshFailed = false;
     render();
 }
 
@@ -139,6 +186,13 @@ $('cancel-scan').addEventListener('click', () => scanController?.abort());
 $('refresh').addEventListener('click', () => refresh().catch(error => message('list-message', error.message)));
 $('search').addEventListener('input', render);
 $('cancel-edit').addEventListener('click', () => { $('edit-panel').hidden = true; });
+$('advanced').addEventListener('click', () => {
+    $('advanced-panel').hidden = !$('advanced-panel').hidden;
+    $('advanced').setAttribute('aria-expanded', String(!$('advanced-panel').hidden));
+});
+document.addEventListener('devices-config-saved', () => {
+    refresh().catch(error => message('list-message', error.message));
+});
 $('back').addEventListener('click', () => { $('confirmation').hidden = true; $('edit-form').hidden = false; });
 $('edit-form').addEventListener('submit', event => {
     event.preventDefault();
@@ -147,14 +201,15 @@ $('edit-form').addEventListener('submit', event => {
         message('edit-message', 'Use 1–32 UTF-8 bytes, without leading/trailing spaces, semicolons or control characters.');
         return;
     }
-    const currentDeviceName = selected.lan?.name || selected.discovery?.name;
-    const rename = name !== currentDeviceName;
+    const currentFriendlyName = selected.lan?.name || selected.discovery?.name;
+    const rename = name !== currentFriendlyName || (selected.lan && name !== selected.lan.deviceName);
     if (rename && !selected.lan) {
         message('edit-message', 'Scan the device before changing its name. Devices requiring web authentication cannot be renamed here.');
         return;
     }
     draft = { name, type: $('device-type').value, exclude: !$('device-included').checked, rename };
-    $('preview').textContent = `Device: ${selected.id}\nDevice name: ${currentDeviceName || 'unknown'} → ${name}${rename ? '' : ' (unchanged)'}\nMatter name: ${selected.settings.name || '(default)'} → ${name}\nMatter type: ${selected.settings.type || 'light'} → ${draft.type}\nMatter inclusion: ${selected.settings.exclude ? 'excluded' : 'included'} → ${draft.exclude ? 'excluded' : 'included'}\n\nMatter changes require a bridge restart.`;
+    const deviceName = selected.lan ? (selected.lan.deviceName || '(empty)') : 'unknown (scan to check)';
+    $('preview').textContent = `Device: ${selected.id}\nFriendly name 1: ${currentFriendlyName || 'unknown'} → ${name}\nDevice name: ${deviceName}${selected.lan ? ` → ${name}` : ''}\nMatter name: ${selected.settings.name || '(default)'} → ${name}\nMatter type: ${selected.settings.type || 'light'} → ${draft.type}\nMatter inclusion: ${selected.settings.exclude ? 'excluded' : 'included'} → ${draft.exclude ? 'excluded' : 'included'}\n\nMatter changes require a bridge restart.`;
     $('edit-form').hidden = true;
     $('confirmation').hidden = false;
     message('edit-message', '');
@@ -167,7 +222,8 @@ $('confirm').addEventListener('click', async () => {
         if (draft.rename) {
             await request('/api/admin/rename', {
                 method: 'POST', headers: { 'Content-Type': 'application/json', 'If-Match': editRevision },
-                body: JSON.stringify({ id: selected.id, name: draft.name, expectedName: selected.lan.name, confirmed: true }),
+                body: JSON.stringify({ id: selected.id, name: draft.name, expectedName: selected.lan.name,
+                    expectedDeviceName: selected.lan.deviceName, confirmed: true }),
             });
             renamed = true;
         }
@@ -177,12 +233,13 @@ $('confirm').addEventListener('click', async () => {
             method: 'PUT', headers: { 'Content-Type': 'application/json', 'If-Match': editRevision },
             body: JSON.stringify(editConfig),
         });
+        document.dispatchEvent(new Event('preview-config-saved'));
         await refresh();
         $('edit-panel').hidden = true;
         message('list-message', 'Saved. Restart the bridge to apply Matter changes.');
     } catch (error) {
         $('edit-panel').hidden = true;
-        const result = `${renamed ? 'Device confirmed its new name; the Matter configuration save could not be confirmed. ' : ''}${error.message} Refresh, check both names and retry.`;
+        const result = `${renamed ? 'Device confirmed both names; the Matter configuration save could not be confirmed. ' : ''}${error.message} Scan again, check both device names and the Matter configuration, and retry.`;
         try { await refresh(); } catch (refreshError) { message('scan-message', refreshError.message); }
         message('list-message', result);
     } finally {
@@ -191,3 +248,15 @@ $('confirm').addEventListener('click', async () => {
 });
 
 refresh().catch(error => message('list-message', error.message));
+setInterval(async () => {
+    try {
+        const response = await request('/api/admin/inventory');
+        inventory = await response.json();
+        mqttRefreshFailed = false;
+        if (config) render();
+    } catch (error) {
+        mqttRefreshFailed = true;
+        if (config && inventory) render();
+        message('list-message', `Could not refresh MQTT availability: ${error.message}`);
+    }
+}, 10000);

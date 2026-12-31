@@ -18,10 +18,30 @@ export interface DiscoveryRecord {
     id: string;
     name: string;
     ip: string;
+    availability: 'online' | 'offline' | 'unknown';
+    power?: boolean;
+    controllable: boolean;
     matter: 'excluded' | 'pending' | 'exposed' | 'failed';
     appliedName?: string;
     appliedType?: DeviceType;
     appliedExclude?: boolean;
+}
+
+function topicFor(fullTopic: string, topic: string, prefix: string): string {
+    const result = fullTopic.replace(/%prefix%/g, () => prefix).replace(/%topic%/g, () => topic);
+    return result.endsWith('/') ? result : `${result}/`;
+}
+
+interface Availability {
+    topic: string;
+    online: string;
+    offline: string;
+    state: DiscoveryRecord['availability'];
+    controlSignature: string;
+}
+
+function controlSignature(topic: string, fullTopic: string, prefixes: string[], powerStates: string[]) {
+    return JSON.stringify([topic, fullTopic, prefixes, powerStates]);
 }
 
 export class TasmotaDevice extends EventEmitter {
@@ -67,9 +87,7 @@ export class TasmotaDevice extends EventEmitter {
     }
 
     private topicFor(prefix: string): string {
-        const topic = this.config.fullTopic.replace(/%prefix%/g, () => prefix)
-            .replace(/%topic%/g, () => this.config.topic);
-        return topic.endsWith('/') ? topic : `${topic}/`;
+        return topicFor(this.config.fullTopic, this.config.topic, prefix);
     }
 
     private updatePower(value: unknown) {
@@ -101,6 +119,15 @@ export class TasmotaDevice extends EventEmitter {
         this.onOff = undefined;
         this.mqtt.publish(`${this.topicFor(this.config.prefixes[0])}Power`, on ? 'ON' : 'OFF');
     }
+
+    async setPowerFromAdmin(on: boolean) {
+        this.onOff = undefined;
+        await this.mqtt.publishConfirmed(`${this.topicFor(this.config.prefixes[0])}Power`, on ? 'ON' : 'OFF');
+    }
+
+    requestPower() {
+        this.mqtt.publish(`${this.topicFor(this.config.prefixes[0])}Power`, '');
+    }
 }
 
 export class TasmotaManager extends EventEmitter {
@@ -110,8 +137,33 @@ export class TasmotaManager extends EventEmitter {
 
     private inventory = new Map<string, DiscoveryRecord>();
 
+    private availability = new Map<string, Availability>();
+
     get discoveries(): DiscoveryRecord[] {
-        return [...this.inventory.values()].map(record => ({ ...record }));
+        return [...this.inventory.values()].map(record => {
+            const entry = this.availability.get(record.id);
+            const shared = entry && [...this.availability.values()].filter(item => item.topic === entry.topic).length > 1;
+            const availability = entry && !shared ? entry.state : 'unknown';
+            const device = this.devices.get(record.id);
+            const matching = device && entry?.controlSignature === controlSignature(device.config.topic, device.config.fullTopic,
+                device.config.prefixes, device.config.powerStates);
+            const commandTopic = device && `${topicFor(device.config.fullTopic, device.config.topic, device.config.prefixes[0])}Power`;
+            const sharedCommand = commandTopic && [...this.devices.values()].filter(item =>
+                `${topicFor(item.config.fullTopic, item.config.topic, item.config.prefixes[0])}Power` === commandTopic).length > 1;
+            const power = availability === 'online' && matching && !sharedCommand && commandTopic &&
+                !/[+#\x00]/.test(commandTopic) ? device?.onOff : undefined;
+            return { ...record, availability, power, controllable: power !== undefined };
+        });
+    }
+
+    async setPower(id: string, expected: boolean, on: boolean) {
+        const records = this.discoveries.filter(item => item.id.replace(/[:-]/g, '').toUpperCase() === id);
+        const record = records.length === 1 ? records[0] : undefined;
+        const device = record && this.devices.get(record.id);
+        if (!this.mqtt.connected || !record?.controllable || !device || record.power !== expected || on === expected) {
+            throw new Error('Power state is unavailable or changed. Refresh and try again.');
+        }
+        await device.setPowerFromAdmin(on);
     }
 
     setMatterState(id: string, matter: DiscoveryRecord['matter']) {
@@ -125,10 +177,37 @@ export class TasmotaManager extends EventEmitter {
             if (/^tasmota\/discovery\/[^/]+\/config$/.test(topic)) {
                 this.handleDiscovery(topic, message);
             } else {
+                const matches = [...this.availability.values()].filter(entry => entry.topic === topic);
+                for (const entry of matches) {
+                    const previous = entry.state;
+                    entry.state = matches.length !== 1 ? 'unknown' :
+                        message === entry.online ? 'online' : message === entry.offline ? 'offline' : 'unknown';
+                    if (entry.state === 'online' && previous !== 'online') {
+                        const id = [...this.availability].find(([, candidate]) => candidate === entry)?.[0];
+                        const device = id && this.devices.get(id);
+                        if (device) {
+                            device.onOff = undefined;
+                            device.requestPower();
+                        }
+                    }
+                }
+                for (const [id, entry] of this.availability) {
+                    if (entry.topic === topic && entry.state !== 'online') {
+                        const device = this.devices.get(id);
+                        if (device) device.onOff = undefined;
+                    }
+                }
                 for (const device of this.devices.values()) device.handleMessage(topic, message);
             }
         });
+        this.mqtt.on('disconnected', () => {
+            for (const entry of this.availability.values()) entry.state = 'unknown';
+            for (const device of this.devices.values()) device.onOff = undefined;
+        });
         this.mqtt.on('connected', () => {
+            for (const topic of new Set([...this.availability.values()].map(entry => entry.topic))) {
+                this.mqtt.subscribe(topic);
+            }
             for (const device of this.devices.values()) device.subscribeToState();
         });
     }
@@ -156,21 +235,46 @@ export class TasmotaManager extends EventEmitter {
         const names = Array.isArray(value.fn) ? value.fn : [];
         const friendlyName = typeof names[0] === 'string' && names[0] ? names[0] :
             typeof value.dn === 'string' && value.dn ? value.dn : value.t;
-        const previous = this.inventory.get(value.mac);
-        this.inventory.set(value.mac, {
-            id: value.mac, name: friendlyName,
-            ip: typeof value.ip === 'string' ? value.ip : '',
-            matter: previous?.matter ?? 'pending',
-            appliedName: previous?.appliedName, appliedType: previous?.appliedType,
-            appliedExclude: previous?.appliedExclude,
-        });
-        if (this.devices.has(value.mac) || this.excluded.has(value.mac)) return;
         const prefixes = Array.isArray(value.tp) && value.tp.length >= 3 &&
             value.tp.slice(0, 3).every((part: unknown) => typeof part === 'string' && part)
             ? value.tp.slice(0, 3) as [string, string, string] : ['cmnd', 'stat', 'tele'] as [string, string, string];
         const powerStates = Array.isArray(value.state) && value.state.length >= 2 &&
             value.state.slice(0, 2).every((part: unknown) => typeof part === 'string' && part)
             ? value.state.slice(0, 2) as [string, string] : ['OFF', 'ON'] as [string, string];
+        const signature = controlSignature(value.t, value.ft, prefixes, powerStates);
+        const lwt = `${topicFor(value.ft, value.t, prefixes[2])}LWT`;
+        const online = value.onln === undefined ? 'Online' : value.onln;
+        const offline = value.ofln === undefined ? 'Offline' : value.ofln;
+        const old = this.availability.get(value.mac);
+        if (typeof online !== 'string' || !online || typeof offline !== 'string' || !offline ||
+            online === offline || /[+#\x00]/.test(lwt)) {
+            this.availability.delete(value.mac);
+        } else if (!old || old.topic !== lwt || old.online !== online || old.offline !== offline || old.controlSignature !== signature) {
+            this.availability.set(value.mac, { topic: lwt, online, offline, state: 'unknown', controlSignature: signature });
+            const existing = this.devices.get(value.mac);
+            if (existing) existing.onOff = undefined;
+            for (const entry of this.availability.values()) if (entry.topic === lwt) entry.state = 'unknown';
+            this.mqtt.subscribe(lwt);
+        }
+        if (old && old.topic !== this.availability.get(value.mac)?.topic) {
+            const remaining = [...this.availability.values()].filter(entry => entry.topic === old.topic);
+            if (!remaining.length) this.mqtt.unsubscribe(old.topic);
+            else {
+                for (const entry of remaining) entry.state = 'unknown';
+                this.mqtt.subscribe(old.topic);
+            }
+        }
+        const previous = this.inventory.get(value.mac);
+        this.inventory.set(value.mac, {
+            id: value.mac, name: friendlyName,
+            ip: typeof value.ip === 'string' ? value.ip : '',
+            availability: 'unknown',
+            controllable: false,
+            matter: previous?.matter ?? 'pending',
+            appliedName: previous?.appliedName, appliedType: previous?.appliedType,
+            appliedExclude: previous?.appliedExclude,
+        });
+        if (this.devices.has(value.mac) || this.excluded.has(value.mac)) return;
         let settings: Required<DeviceSettings> = { name: friendlyName, type: 'light', exclude: false };
         try {
             settings = this.store?.resolve(value.mac, friendlyName) ?? settings;
@@ -187,7 +291,6 @@ export class TasmotaManager extends EventEmitter {
             this.setMatterState(value.mac, 'excluded');
             console.log(`Excluding Tasmota device: ${settings.name} (${value.mac})`);
             this.excluded.add(value.mac);
-            return;
         }
         const config: TasmotaDeviceConfig = {
             id: value.mac, friendlyName: settings.name, topic: value.t, fullTopic: value.ft,
@@ -197,6 +300,6 @@ export class TasmotaManager extends EventEmitter {
         console.log(`Discovered Tasmota device: ${settings.name} (${value.mac}) as ${settings.type}`);
         const device = new TasmotaDevice(config, this.mqtt);
         this.devices.set(value.mac, device);
-        this.emit('device', device);
+        if (!settings.exclude) this.emit('device', device);
     }
 }

@@ -2,7 +2,7 @@ const root = document.documentElement;
 const themeButton = document.querySelector('#theme');
 const storedTheme = localStorage.getItem('theme');
 if (storedTheme === 'light' || storedTheme === 'dark') root.dataset.theme = storedTheme;
-themeButton.addEventListener('click', () => {
+themeButton?.addEventListener('click', () => {
     const dark = root.dataset.theme
         ? root.dataset.theme === 'dark'
         : matchMedia('(prefers-color-scheme: dark)').matches;
@@ -58,24 +58,27 @@ if (loginForm) {
     });
 }
 
-const editor = document.querySelector('#devices');
-if (editor) {
-    const save = document.querySelector('#save');
-    const reload = document.querySelector('#reload');
-    const message = document.querySelector('#editor-message');
-    const pairing = document.querySelector('#pairing-code');
+const pairing = document.querySelector('#pairing-code');
+if (pairing) {
     const qr = document.querySelector('#pairing-qr');
     qr.addEventListener('load', () => { qr.hidden = false; });
     qr.addEventListener('error', () => {
         document.querySelector('#pairing-qr-error').textContent = 'Pairing QR code is unavailable.';
     });
     qr.src = '/api/pairing/qr';
-    let version = '';
     fetch('/api/pairing').then(async response => {
         if (!response.ok) throw new Error(await response.text());
         pairing.textContent = (await response.json()).manualPairingCode;
     }).catch(error => { pairing.textContent = error.message; });
-    document.querySelector('#logout').addEventListener('click', async () => {
+}
+
+const editor = document.querySelector('textarea[data-device-editor]');
+if (editor) {
+    const save = document.querySelector('#save');
+    const reload = document.querySelector('#reload');
+    const message = document.querySelector('#editor-message');
+    let version = '';
+    document.querySelector('#logout')?.addEventListener('click', async () => {
         try {
             const response = await fetch('/api/logout', { method: 'POST' });
             if (!response.ok && response.status !== 401) throw new Error(await response.text());
@@ -83,6 +86,9 @@ if (editor) {
         } catch (error) {
             message.textContent = `Sign out failed: ${error.message}`;
         }
+    });
+    document.addEventListener('preview-config-saved', () => {
+        message.textContent = 'Configuration changed in the preview. Reload before saving; unsaved edits were retained.';
     });
     const load = async () => {
         save.disabled = true;
@@ -117,6 +123,7 @@ if (editor) {
             version = response.headers.get('ETag');
             editor.value = JSON.stringify(await response.json(), null, 2) + '\n';
             message.textContent = 'Saved. Restart the bridge to apply your changes.';
+            document.dispatchEvent(new Event('devices-config-saved'));
         } catch (error) {
             message.textContent = error.message;
         } finally {

@@ -270,6 +270,7 @@ and restart the bridge (recreate the container when using Compose). Sign in at
 `/login`, then navigate directly to `/admin-preview`. Remove the flag and restart
 to disable the page. Do not expose the HTTP interface to the internet; use a trusted
 network or an HTTPS reverse proxy. The page and its APIs require the existing login.
+The protected Matter setup QR and manual codes are also shown on this page.
 
 Enter an explicitly chosen private IPv4 subnet between `/24` and `/30` and select
 **Find devices**. The bridge sends Tasmota `Status 0` HTTP requests on port 80 to
@@ -281,13 +282,22 @@ and native discovery (`SetOption19 0`); this preview does not configure MQTT or
 support device web passwords. The MQTT broker address must be reachable by the device.
 
 The form previews real changes before confirmation. It checks a freshly scanned
-device's MAC address before changing `FriendlyName1`, and separately saves Matter
-configuration with conflict detection. If either step cannot be confirmed, check
-both names and retry. A scan result is valid for renaming for five minutes. Matter
+device's MAC address and both existing names before changing `FriendlyName1` and
+`DeviceName`, verifies both names afterward, and separately saves Matter
+configuration with conflict detection. A scan is needed to check the device name
+even when its friendly name already matches. If a step cannot be confirmed, scan
+again and check both device names and the Matter configuration before retrying;
+one name may have changed even if the operation failed. A scan result is valid for renaming for five minutes. Matter
 changes require a manual bridge restart; changing type can replace the accessory in
-controllers. MQTT discovery may be retained and does not prove a device is online.
+controllers. MQTT availability shows the last online/offline LWT report and refreshes
+automatically. Retained reports can be stale; the status is unknown when no usable
+report is available or the bridge is disconnected from the broker.
+The power indicator shows the first relay's reported state and can switch it on
+or off, including on devices excluded from Matter. It is disabled while state
+or availability is unknown; a sent command is not proof of device execution.
 Matter exposure does not prove that a controller has synchronized the accessory.
-The existing JSON editor remains available. Back up `config/devices.json` and Matter
+The **Advanced** button opens the protected JSON editor on the preview page.
+Back up `config/devices.json` and Matter
 storage before testing.
 
 This preview is an early step toward a simple, integrated Tasmota administration

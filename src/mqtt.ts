@@ -32,6 +32,8 @@ export class TasmotaMqttClient extends EventEmitter {
             this.emit('message', topic, message.toString());
         });
 
+        this.client.on('close', () => this.emit('disconnected'));
+
         this.client.on('error', (err) => {
             console.error('MQTT Error:', err);
         });
@@ -47,7 +49,23 @@ export class TasmotaMqttClient extends EventEmitter {
         });
     }
 
+    unsubscribe(topic: string) {
+        this.client.unsubscribe(topic, err => {
+            if (err) console.error(`Failed to unsubscribe from ${topic}`, err);
+        });
+    }
+
     publish(topic: string, message: string) {
         this.client.publish(topic, message);
+    }
+
+    publishConfirmed(topic: string, message: string): Promise<void> {
+        return new Promise((resolve, reject) => {
+            if (!this.client.connected) {
+                reject(new Error('MQTT broker is disconnected.'));
+                return;
+            }
+            this.client.publish(topic, message, error => error ? reject(error) : resolve());
+        });
     }
 }

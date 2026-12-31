@@ -16,6 +16,7 @@ bridge.start().then(async () => {
         pairingCode: () => bridge.pairingCode,
         qrPairingCode: () => bridge.qrPairingCode,
         discoveries: () => bridge.discoveries,
+        setDevicePower: (id, expected, on) => bridge.setDevicePower(id, expected, on),
     });
 }).catch((err) => {
     console.error('Failed to start bridge:', err);
