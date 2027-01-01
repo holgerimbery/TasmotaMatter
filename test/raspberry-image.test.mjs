@@ -58,7 +58,20 @@ test('Raspberry Pi image stack keeps the bridge on loopback with HTTPS, broker a
     assert.match(caddyfile, /reverse_proxy 127\.0\.0\.1:\{\$WEB_PORT\}/);
     for (const file of ['compose.raspberry.yaml', 'Caddyfile.raspberry', 'env.example',
         join('scripts', 'first-boot.sh'), join('scripts', 'pi-helper.py'), join('scripts', 'mosquitto.conf'),
+        join('scripts', 'tasmotamatter-credentials'), join('scripts', 'update.sh'),
+        join('scripts', 'tasmotamatter-firstboot.service'), join('scripts', 'tasmotamatter-helper.service'),
         join('pibakery', 'tasmotamatter-appliance.xml')]) {
         assert.ok(existsSync(join(stack, file)), file);
     }
+    const credentials = readFileSync(join(stack, 'scripts', 'tasmotamatter-credentials'), 'utf8');
+    assert.match(credentials, /id -u.*-ne 0/s, 'the credentials CLI must be root-only');
+    assert.match(credentials, /show\)/);
+    assert.match(credentials, /reset\)/);
+    const firstBoot = readFileSync(join(stack, 'scripts', 'first-boot.sh'), 'utf8');
+    assert.match(firstBoot, /tasmotamatter-credentials/, 'first boot must install the credentials CLI');
+    const workflow = readFileSync(join(root, '.github', 'workflows', 'raspberry-image.yml'), 'utf8');
+    assert.match(workflow, /EXPERIMENTAL/);
+    assert.match(workflow, /raspberry-image| Raspberry Pi image/);
+    const recipe = readFileSync(join(stack, 'pibakery', 'tasmotamatter-appliance.xml'), 'utf8');
+    assert.match(recipe, /--branch v0\.5\.0/, 'the recipe clone must be pinned to a release tag');
 });

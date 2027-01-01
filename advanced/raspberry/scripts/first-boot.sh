@@ -28,6 +28,7 @@ install -m 0644 "$SRC/Caddyfile.raspberry" "$STACK/Caddyfile"
 install -m 0644 "$SRC/scripts/mosquitto.conf" "$STACK/mosquitto/mosquitto.conf"
 install -m 0755 "$SRC/scripts/pi-helper.py" "$LIB/pi-helper.py"
 install -m 0755 "$SRC/scripts/update.sh" "$LIB/update.sh"
+install -m 0755 "$SRC/scripts/tasmotamatter-credentials" /usr/local/bin/tasmotamatter-credentials
 install -m 0644 "$SRC/scripts/tasmotamatter-helper.service" /etc/systemd/system/
 install -m 0644 "$SRC/scripts/tasmotamatter-autoupdate.service" /etc/systemd/system/
 install -m 0644 "$SRC/scripts/tasmotamatter-autoupdate.timer" /etc/systemd/system/
@@ -92,7 +93,10 @@ fi
 ONBOARDING="$STACK/onboarding.txt"
 {
     echo "TasmotaMatter Raspberry Pi appliance — first-boot credentials"
-    echo "Generated $(date -u +%FT%TZ). Keep this file safe and delete it when done:"
+    echo "Generated $(date -u +%FT%TZ). This file is a convenience copy; the"
+    echo "durable way to view or reset these credentials over SSH is:"
+    echo "  sudo tasmotamatter-credentials show   # or: ... reset"
+    echo "Delete this file when done:"
     echo "  sudo rm $ONBOARDING"
     echo
     echo "Web login (maintenance and Pi management pages):"

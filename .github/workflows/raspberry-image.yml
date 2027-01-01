@@ -1,0 +1,85 @@
+# EXPERIMENTAL: builds the Raspberry Pi appliance image (.img.xz) as a
+# GitHub Release asset alongside the Docker image publishing (which is
+# untouched by this workflow). The image ships unprovisioned: first boot on
+# the device runs advanced/raspberry/scripts/first-boot.sh, which generates
+# credentials, detects the LAN address and installs the CA certificate.
+#
+# Settled decisions: GitHub-hosted QEMU aarch64 route (no self-hosted ARM
+# hardware); unprovisioned release images; repository content pinned to the
+# release tag. Known limitations are documented in
+# advanced/raspberry/README.md ("Experimental Raspberry Pi image").
+name: Raspberry Pi image (EXPERIMENTAL)
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Release tag to bake into the image (e.g. v0.5.0)
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  REF: ${{ github.event.release.tag_name || inputs.ref }}
+  # [TODO] Pin the exact Raspberry Pi OS Lite arm64 base image URL here when
+  # the workflow is validated; keep the pin in sync with the recipe comments.
+  OS_IMAGE_URL: https://downloads.raspberrypi.com/raspios_lite_arm64/images/
+
+jobs:
+  build-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.REF }}
+
+      - name: Install QEMU aarch64 tooling
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-aarch64 qemu-utils xz-utils wget
+
+      - name: Download Raspberry Pi OS Lite 64-bit base image
+        run: |
+          wget "$OS_IMAGE_URL/<pinned-file>.img.xz" -O base.img.xz
+          xz -d base.img.xz
+
+      - name: Run appliance provisioning inside QEMU
+        run: |
+          # Boot the arm64 image headless with qemu-system-aarch64 (serial
+          # console, -machine virt with the image's own kernel/DTB) and run
+          # the same steps the PiBakery recipe performs on the device:
+          #   apt-get install -y git docker.io docker-compose-v2
+          #   mkdir -p /usr/local/lib/tasmotamatter
+          #   cp -r advanced/raspberry /usr/local/lib/tasmotamatter/raspberry
+          #   install -m 0644 .../tasmotamatter-firstboot.service /etc/systemd/system/
+          #   systemctl daemon-reload && systemctl enable tasmotamatter-firstboot
+          # The oneshot runs on first boot inside the VM; wait for it and its
+          # self-disable, then remove all provisioning state so the shipped
+          # image stays unprovisioned:
+          #   rm -rf /opt/tasmotamatter /opt/tasmotamatter-src /srv/tasmotamatter
+          #   rm -rf /usr/local/lib/tasmotamatter/raspberry
+          #   truncate -s 0 /etc/machine-id; rm -f /var/lib/docker -r (images re-pull on device)
+          # [TODO] Finalize the exact qemu-system-aarch64 invocation (kernel,
+          # DTB, console, root= device) against the pinned base image; this
+          # step is the part that needs one validation iteration.
+          echo "qemu-system-aarch64 provisioning run (to be finalized)"
+
+      - name: Produce and compress the image
+        run: |
+          # [TODO] Point at the QEMU disk output from the provisioning step.
+          qemu-img convert -O raw build/disk.img "tasmotamatter-raspberry-experimental-${REF}.img"
+          xz -9 "tasmotamatter-raspberry-experimental-${REF}.img"
+
+      - name: Attach the image to the release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "$REF" "tasmotamatter-raspberry-experimental-${REF}.img.xz" --clobber
+
+# Documented alternative (not chosen): build on a real Raspberry Pi with a
+# self-hosted ARM runner — most faithful to the device path, but requires
+# self-hosted hardware and SD/eMMC flashing automation.

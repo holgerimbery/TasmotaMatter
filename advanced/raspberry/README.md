@@ -50,49 +50,105 @@ lifting happens on the Pi itself at first boot, so the recipe stays small.
 2. Open [`pibakery/tasmotamatter-appliance.xml`](pibakery/tasmotamatter-appliance.xml)
    from this directory (File → Open). It chains three run-command blocks that
    install Docker and git, fetch this repository, and enable the
-   `tasmotamatter-firstboot` oneshot service. Review the comments in the file;
-   for reproducible public releases, pin the `git clone` to a tagged release
-   instead of `main`.
+   `tasmotamatter-firstboot` oneshot service. The `git clone` is pinned to the
+   tagged release matching the Docker image version (currently `v0.5.0`; bump
+   both together on each release). For development builds, change
+   `--branch v0.5.0` to `--branch main`.
 3. Write the recipe to an SD card with PiBakery, boot the Pi once with it
    (internet connection required), then reflash with the released image or use
    the card as-is.
 
-A CI build that publishes a `.img.xz` to GitHub Releases is sketched in
-[`github-actions/image-build.yml`](github-actions/image-build.yml). It is not
-active yet: it is annotated with the decisions still open (self-hosted ARM
-runner versus QEMU, flashing hardware, whether release images ship
-unprovisioned). Once releases exist, the image can be offered through
-Raspberry Pi Imager's **Use custom image** option; an official Imager listing
-is a possible later step.
+## Hardware requirements
 
-## Flash and first boot
+- **64-bit Raspberry Pi models only**: Pi 3 / 3B+ / 3A, Zero 2 W, Pi 4,
+  Pi 400 and Pi 5. Recommended: Pi 4 with 2 GB or more RAM, or a Pi 5.
+- At least 16 GB of storage. An A1-class SD card works, but an **NVMe or USB
+  SSD is strongly recommended**: Docker layer churn, logs and MQTT retained
+  messages wear SD cards out quickly.
+- A network connection with internet access for the first boot.
 
-1. Flash the `.img.xz` with Raspberry Pi Imager (or `dd`/Rufus/balenaEtcher).
-   Use Imager's OS customization (⚙) to set hostname, username, password,
-   Wi-Fi and SSH as usual — the image keeps that mechanism intact.
-2. Boot the Pi. **The first boot needs internet access**: it installs Docker,
-   pulls the container images, generates credentials and starts the stack.
-   This takes a few minutes; watch it with
-   `journalctl -u tasmotamatter-firstboot -f` if a monitor or serial console
-   is attached.
-3. When provisioning finishes, the service disables itself. The generated
-   credentials are written once to `/opt/tasmotamatter/onboarding.txt`:
+## Flashing the image
+
+The released image ships **unprovisioned**: credentials, the LAN address and
+the CA certificate are all created on the device at first boot, so nothing
+else must be prepared.
+
+### SD card
+
+1. Download `tasmotamatter-raspberry-experimental-<tag>.img.xz` from the
+   [GitHub Releases](https://github.com/holgerimbery/TasmotaMatter/releases).
+2. Open Raspberry Pi Imager, choose **Use custom image** and select the
+   download.
+3. Use the OS customization (⚙) to set hostname, username, password, Wi-Fi
+   and enable SSH — the image keeps the standard provisioning mechanism, so
+   this works exactly as with an official OS.
+4. Write the card, insert it and power the Pi on.
+
+### NVMe or USB
+
+- **Pi 5 with an M.2 HAT**: write the image to the NVMe on a PC with Imager
+  (or `dd`), fit it into the HAT and boot. The Pi 5 EEPROM boots from NVMe by
+  default, so no configuration is needed.
+- **Pi 4 with a USB NVMe adapter**: enable USB mass-storage boot once in the
+  EEPROM (`sudo rpi-eeprom-config --edit`, set `BOOT_ORDER=0xf41`) or write
+  and boot from SD first and clone the card to the NVMe afterwards. Imager
+  OS customization works the same either way, because the boot partition and
+  all provisioning state live on the NVMe.
+
+## First boot (fully headless)
+
+No monitor, keyboard or console step is required at any point.
+
+1. Power the Pi on. **The first boot needs internet access**: it installs
+   Docker, pulls the container images, generates the credentials, detects the
+   LAN address and starts the stack. This takes a few minutes; after signing
+   in over SSH you can watch it with
+   `journalctl -u tasmotamatter-firstboot -f`. When it finishes, the service
+   disables itself.
+2. Get the generated credentials over SSH (the durable method):
 
    ```bash
-   cat /opt/tasmotamatter/onboarding.txt
-   sudo rm /opt/tasmotamatter/onboarding.txt   # delete when done
+   sudo tasmotamatter-credentials show
    ```
 
-   The file contains the web login (user `admin` plus a generated password)
-   and the bundled broker login. Sign in at `https://<host>:8443` and change
-   both passwords on the Pi management page if you wish.
-4. The bridge should be commissioned by your Matter controller as usual; the
-   host must allow UDP 5353 (mDNS) and UDP 5540 (Matter), see the
+   The same credentials are also written once to
+   `/opt/tasmotamatter/onboarding.txt` during the first boot; delete that
+   file when done (`sudo rm /opt/tasmotamatter/onboarding.txt`). To generate
+   a **new** web password later, use `sudo tasmotamatter-credentials reset` —
+   it updates the configuration, recreates the bridge and prints the new
+   password.
+3. Sign in at `https://<host>:8443` with the shown user (`admin`) and install
+   the CA certificate as described below. Change the passwords on the
+   [Pi management page](#pi-management-page) if you wish.
+4. Commission the bridge with your Matter controller as usual; the host must
+   allow UDP 5353 (mDNS) and UDP 5540 (Matter), see the
    [root README](../../README.md).
 
 Everything is re-run-safe: if first boot fails (for example because the network
 was not ready), fix the cause and run
 `sudo systemctl restart tasmotamatter-firstboot`.
+
+## Experimental Raspberry Pi image
+
+The image build is wired into the release process as an **experimental**
+workflow: when a release is published,
+[`.github/workflows/raspberry-image.yml`](../../.github/workflows/raspberry-image.yml)
+builds the image on a GitHub-hosted QEMU aarch64 runner and attaches
+`tasmotamatter-raspberry-experimental-<tag>.img.xz` to the release. The
+existing Docker image publishing is untouched. These build decisions are
+settled (QEMU route, unprovisioned images, release-tag pinning), but the
+workflow itself carries these known limitations:
+
+- The QEMU boot/provisioning invocation still needs one validation iteration
+  against the current Raspberry Pi OS arm64 image layout; the affected steps
+  are marked `[TODO]` in the workflow. Until then the job can fail on a
+  release, and the asset may be missing.
+- The `experimental` asset-name prefix flags the image as pre-1.0; expect
+  breaking provisioning changes between versions.
+- Building a full OS image under emulation is slow; the job allows up to
+  six hours.
+
+An official Raspberry Pi Imager listing remains a possible later step.
 
 ## HTTPS and the CA certificate
 
@@ -181,9 +237,13 @@ helper, its whitelist and the socket permissions are documented in
 | `scripts/pi-helper.py` | Root helper daemon for the Pi management page |
 | `scripts/tasmotamatter-helper.service` | Unit for the helper daemon |
 | `scripts/update.sh` | Image pull + recreate (timer and page use it) |
+| `scripts/tasmotamatter-credentials` | Headless `show`/`reset` credential CLI (root) |
 | `scripts/tasmotamatter-autoupdate.{service,timer}` | Optional weekly update |
 | `scripts/mosquitto.conf` | Bundled broker config (loopback, auth) |
 | `compose.raspberry.yaml` | Complete Docker stack installed at `/opt/tasmotamatter` |
 | `Caddyfile.raspberry` | HTTPS proxy plus the `/ca` certificate download |
 | `env.example` | Documentation of the generated `/opt/tasmotamatter/.env` |
-| `github-actions/image-build.yml` | Inactive CI sketch for release images |
+
+The release image build lives in the repository workflow
+[`.github/workflows/raspberry-image.yml`](../../.github/workflows/raspberry-image.yml)
+(experimental; see above).
