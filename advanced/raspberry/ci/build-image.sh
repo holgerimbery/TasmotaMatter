@@ -33,12 +33,13 @@ fail() {
 }
 
 echo "== Download base image =="
-BASE_XZ="$WORK/base.img.xz"
-wget -q "$OS_IMAGE_URL" -O "$BASE_XZ"
-wget -q "${OS_IMAGE_URL}.sha256" -O "$BASE_XZ.sha256"
-(cd "$WORK" && sha256sum -c base.img.xz.sha256) || fail "base image checksum mismatch"
-xz -dkf "$BASE_XZ"
-cp "$WORK/base.img" "$DISK"
+BASE_NAME=$(basename "$OS_IMAGE_URL")
+wget -q "$OS_IMAGE_URL" -O "$WORK/$BASE_NAME"
+wget -q "${OS_IMAGE_URL}.sha256" -O "$WORK/$BASE_NAME.sha256"
+(cd "$WORK" && sha256sum -c "$BASE_NAME.sha256") || fail "base image checksum mismatch"
+# Decompress straight into the working disk to keep runner disk usage down.
+xz -dc "$WORK/$BASE_NAME" > "$DISK"
+rm -f "$WORK/$BASE_NAME" "$WORK/$BASE_NAME.sha256"
 
 echo "== Simulate Raspberry Pi Imager user provisioning =="
 # Same mechanism Imager uses: userconf.txt (user:hash) + ssh stub on the boot
