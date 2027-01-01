@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pi management · TasmotaMatter</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+  <script src="/pi.js" defer></script>
+</head>
+<body>
+  <div class="shell">
+    <header>
+      <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span><span></span></span><span>Tasmota<span class="accent">Matter</span></span></a>
+      <div class="header-actions">
+        <button id="theme" class="theme" type="button" aria-label="Toggle light and dark mode">◐ <span>Theme</span></button>
+        <button id="logout" class="secondary" type="button">Sign out</button>
+      </div>
+    </header>
+    <main>
+      <a class="back" href="/editor">← Device management</a>
+      <div class="eyebrow">RASPBERRY PI IMAGE</div>
+      <h1>Pi <span class="accent">management.</span></h1>
+      <p class="lead">Manage SSH, the bundled MQTT broker, services and updates on this appliance. These controls can change the host itself; use them only if you trust every account that can sign in here.</p>
+      <section class="panel">
+        <h2>Services</h2>
+        <p id="services" role="status">Loading...</p>
+        <button id="restart-ssh" class="secondary" type="button">Restart SSH</button>
+        <button id="restart-mosquitto" class="secondary" type="button">Restart broker</button>
+        <button id="restart-app" class="secondary" type="button">Restart bridge</button>
+      </section>
+      <section class="panel">
+        <h2>SSH access</h2>
+        <p id="ssh-state" role="status">Loading...</p>
+        <button id="ssh-enable" class="secondary" type="button">Enable SSH</button>
+        <button id="ssh-disable" class="secondary" type="button">Disable SSH</button>
+        <label for="ssh-password">New SSH password (8-256 characters)</label>
+        <input id="ssh-password" type="password" minlength="8" maxlength="256" autocomplete="new-password">
+        <button id="ssh-set-password" type="button">Set password</button>
+      </section>
+      <section class="panel">
+        <h2>MQTT broker</h2>
+        <p id="mqtt-state" role="status">Loading...</p>
+        <p>
+          <label><input id="mqtt-bundled" type="radio" name="broker" value="bundled"> Use the bundled broker on this device</label><br>
+          <label><input id="mqtt-external" type="radio" name="broker" value="external"> Use an external broker</label>
+        </p>
+        <p id="broker-auth-row">
+          <label><input id="broker-auth" type="checkbox"> Require a username and password on the bundled broker</label>
+        </p>
+        <div id="external-fields" hidden>
+          <label for="mqtt-url">External broker URL (mqtt:// or mqtts://)</label>
+          <input id="mqtt-url" type="text" placeholder="mqtts://broker.example:8883" autocomplete="off">
+          <label for="mqtt-username">Username</label>
+          <input id="mqtt-username" type="text" autocomplete="off">
+          <label for="mqtt-password">Password</label>
+          <input id="mqtt-password" type="password" maxlength="256" autocomplete="new-password">
+          <p id="mqtt-password-note"></p>
+        </div>
+        <p>Saving restarts the bridge to reconnect MQTT. The bundled broker listens on 127.0.0.1 only; never expose port 1883 to your network.</p>
+        <button id="mqtt-save" type="button">Save MQTT settings</button>
+      </section>
+      <section class="panel">
+        <h2>Update</h2>
+        <p id="update-state" role="status">Loading...</p>
+        <button id="update-check" class="secondary" type="button">Check for updates</button>
+        <button id="update-now" type="button">Update now</button>
+        <p>
+          <label><input id="autoupdate" type="checkbox"> Install updates automatically once a week</label>
+        </p>
+        <label for="image-ref">Application image (optional override)</label>
+        <input id="image-ref" type="text" placeholder="registry.example.com/user/tasmotamatter:tag" autocomplete="off">
+        <button id="image-save" class="secondary" type="button">Use this image</button>
+        <p id="message" role="status" aria-live="polite"></p>
+      </section>
+    </main>
+  </div>
+</body>
+</html>

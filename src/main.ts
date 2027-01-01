@@ -2,8 +2,11 @@ import dotenv from 'dotenv';
 import { BridgeRuntime } from './runtime.js';
 import { startWebServer } from './web.js';
 import { BackupService } from './backup.js';
+import { createPiImageManagement } from './pi-image.js';
 
 dotenv.config();
+// Pi-image management stays completely absent outside the Raspberry Pi image.
+const piImage = process.env.PI_IMAGE === 'true' ? createPiImageManagement() : undefined;
 const runtime = new BridgeRuntime();
 const backups = new BackupService(runtime);
 runtime.beforeStart = () => backups.recover();
@@ -13,6 +16,7 @@ const web = await startWebServer(() => ({ ...runtime.snapshot.status, phase: run
     discoveries: () => runtime.snapshot.discoveries,
     setDevicePower: (id, expected, on) => runtime.setDevicePower(id, expected, on),
     maintenance: backups,
+    piImage,
 });
 let exiting = false;
 async function shutdown() {

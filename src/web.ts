@@ -6,6 +6,7 @@ import { DeviceConfigStore } from './config.js';
 import { AdminInventory, normalizeMac } from './admin.js';
 import { DiscoveryRecord } from './tasmota.js';
 import { BackupService, MAX_ARCHIVE } from './backup.js';
+import { PiImageManagement } from './pi-image.js';
 
 interface BridgeStatus {
     name: string;
@@ -28,6 +29,9 @@ interface WebOptions {
     setDevicePower?: (id: string, expected: boolean, on: boolean) => Promise<void>;
     adminInventory?: AdminInventory;
     maintenance?: BackupService;
+    // Only set on the Raspberry Pi image (PI_IMAGE=true); absent everywhere
+    // else, which keeps the /pi page and /api/admin/pi routes unregistered.
+    piImage?: PiImageManagement;
 }
 
 const assets = new Map([
@@ -42,6 +46,8 @@ const assets = new Map([
     ['/maintenance.js', ['maintenance.js', 'text/javascript; charset=utf-8']],
 ]);
 const MAX_BODY = 1024 * 1024;
+const PI_LINK = '<a class="secondary" href="/maintenance">';
+const PI_LINK_WITH_PI = '<a class="secondary" href="/pi">Pi management</a>\n        <a class="secondary" href="/maintenance">';
 
 function etag(text: string) {
     return `"${createHash('sha256').update(text).digest('hex')}"`;
@@ -98,6 +104,11 @@ export async function startWebServer(status: () => BridgeStatus, options: WebOpt
         throw new Error('Set both WEB_USERNAME and WEB_PASSWORD; username must not contain a colon');
     }
     const store = options.store ?? new DeviceConfigStore();
+    const pages = new Map(assets);
+    if (options.piImage) {
+        pages.set('/pi', ['pi.html', 'text/html; charset=utf-8']);
+        pages.set('/pi.js', ['pi.js', 'text/javascript; charset=utf-8']);
+    }
     const sessions = new Map<string, number>();
     const cookieName = 'tasmota_session';
     const sessionLifetime = 12 * 60 * 60 * 1000;
@@ -116,6 +127,7 @@ export async function startWebServer(status: () => BridgeStatus, options: WebOpt
         if (expires !== undefined && !authenticated) sessions.delete(token);
         const protectedPath = path?.startsWith('/api/admin/') || path === '/maintenance' || path === '/maintenance.js' ||
             path === '/editor' || path === '/editor-old' || path === '/editor.js' ||
+            path === '/pi' || path === '/pi.js' ||
             path === '/api/devices' || path === '/api/pairing' || path === '/api/pairing/qr' ||
             path === '/api/logout';
         if (protectedPath) {
@@ -124,7 +136,7 @@ export async function startWebServer(status: () => BridgeStatus, options: WebOpt
                 return;
             }
             if (!authenticated) {
-                if ((path === '/editor' || path === '/editor-old' || path === '/maintenance') && req.method === 'GET') {
+                if ((path === '/editor' || path === '/editor-old' || path === '/maintenance' || path === '/pi') && req.method === 'GET') {
                     res.writeHead(303, { Location: '/login' });
                     res.end();
                     return;
@@ -205,6 +217,98 @@ export async function startWebServer(status: () => BridgeStatus, options: WebOpt
                     });
                 } catch (error) {
                     console.error('Maintenance request failed:', error);
+                    respond(res, 409, (error as Error).message);
+                }
+            } else if (options.piImage && (path === '/api/admin/pi' || path!.startsWith('/api/admin/pi/'))) {
+                const pi = options.piImage;
+                if (path === '/api/admin/pi' && req.method === 'GET') {
+                    try {
+                        const state = await pi.state();
+                        respond(res, 200, JSON.stringify({ ...state, appVersion }), 'application/json; charset=utf-8');
+                    } catch (error) {
+                        respond(res, 502, `Pi helper request failed: ${(error as Error).message}`);
+                    }
+                    return;
+                }
+                if (req.method !== 'POST') { respond(res, 405, 'Use POST for Pi management operations.'); return; }
+                if (!sameOrigin(req) || req.headers['content-type'] !== 'application/json') {
+                    respond(res, 403, 'A same-origin JSON request is required.'); return;
+                }
+                if (!secureCookie || new URL(req.headers.origin!).protocol !== 'https:') {
+                    respond(res, 403, 'Pi management requires HTTPS and WEB_SECURE_COOKIE=true.'); return;
+                }
+                const text = await readBody(req);
+                if (text === undefined) { respond(res, 413, 'Request is too large.'); return; }
+                let input: Record<string, unknown>;
+                try { input = JSON.parse(text); } catch { respond(res, 400, 'Invalid Pi management request.'); return; }
+                if (!input || typeof input !== 'object') { respond(res, 400, 'Invalid Pi management request.'); return; }
+                const validSecret = (value: unknown, min: number): value is string =>
+                    typeof value === 'string' && value.length >= min && value.length <= 256 && !/[\x00-\x1f\x7f;]/.test(value);
+                try {
+                    let result: Record<string, unknown>;
+                    switch (path) {
+                        case '/api/admin/pi/ssh': {
+                            if (input.action === 'set-password') {
+                                if (!validSecret(input.password, 8)) throw new Error('Provide a new SSH password of 8-256 characters.');
+                                result = await pi.ssh({ action: 'set-password', password: input.password });
+                            } else if (input.action === 'enable' || input.action === 'disable') {
+                                result = await pi.ssh({ action: input.action });
+                            } else throw new Error('Unknown SSH action.');
+                            break;
+                        }
+                        case '/api/admin/pi/broker': {
+                            if (typeof input.enabled !== 'boolean') throw new Error('Provide the broker authentication setting.');
+                            result = await pi.brokerAuth(input.enabled);
+                            break;
+                        }
+                        case '/api/admin/pi/mqtt': {
+                            if (typeof input.useBundled !== 'boolean') throw new Error('Choose the bundled or an external broker.');
+                            let password: string | null | undefined;
+                            if (input.password === undefined || input.password === null) password = input.password;
+                            else if (typeof input.password === 'string' && input.password.length <= 256 && !/[\x00-\x1f\x7f]/.test(input.password)) password = input.password;
+                            else throw new Error('The MQTT password is invalid.');
+                            let url: string | undefined;
+                            let username = '';
+                            if (!input.useBundled) {
+                                if (typeof input.url !== 'string') throw new Error('Provide the external broker URL.');
+                                try { url = new URL(input.url).toString(); } catch { throw new Error('The broker URL is invalid.'); }
+                                const parsed = new URL(url);
+                                if (parsed.protocol !== 'mqtt:' && parsed.protocol !== 'mqtts:') throw new Error('The broker URL must start with mqtt:// or mqtts://.');
+                                if (input.username !== undefined && input.username !== null) {
+                                    if (typeof input.username !== 'string' || input.username.length > 256 || /[\x00-\x1f\x7f]/.test(input.username)) throw new Error('The MQTT username is invalid.');
+                                    username = input.username;
+                                }
+                            }
+                            result = await pi.mqtt({ useBundled: input.useBundled, url, username, password });
+                            break;
+                        }
+                        case '/api/admin/pi/restart': {
+                            if (input.service !== 'ssh' && input.service !== 'mosquitto' && input.service !== 'app') throw new Error('Unknown service.');
+                            result = await pi.restart(String(input.service));
+                            break;
+                        }
+                        case '/api/admin/pi/update': {
+                            if (input.check !== undefined && typeof input.check !== 'boolean') throw new Error('The update check flag is invalid.');
+                            result = await pi.update(input.check === true);
+                            break;
+                        }
+                        case '/api/admin/pi/image': {
+                            if (typeof input.image !== 'string' || input.image.length > 256 ||
+                                !/^[a-z0-9]+(?:[._\/-][a-z0-9]+)*(:[A-Za-z0-9][A-Za-z0-9._-]*)?$/i.test(input.image)) {
+                                throw new Error('Provide a Docker image reference such as registry.example.com/user/app:tag.');
+                            }
+                            result = await pi.setImage(input.image);
+                            break;
+                        }
+                        case '/api/admin/pi/autoupdate': {
+                            if (typeof input.enabled !== 'boolean') throw new Error('Provide the automatic update setting.');
+                            result = await pi.autoUpdate(input.enabled);
+                            break;
+                        }
+                        default: respond(res, 404, 'Unknown Pi management operation.'); return;
+                    }
+                    respond(res, 200, JSON.stringify(result), 'application/json; charset=utf-8');
+                } catch (error) {
                     respond(res, 409, (error as Error).message);
                 }
             } else if (path === '/api/login' && req.method === 'POST') {
@@ -375,10 +479,12 @@ export async function startWebServer(status: () => BridgeStatus, options: WebOpt
                 const saved = readFileSync(store.path, 'utf8');
                 res.setHeader('ETag', etag(saved));
                 respond(res, 200, saved, 'application/json; charset=utf-8');
-            } else if (req.method === 'GET' && path && assets.has(path)) {
-                const [file, type] = assets.get(path)!;
-                const contents = readFileSync(new URL(`../web/${file}`, import.meta.url), 'utf8');
-                respond(res, 200, file === 'editor.html' || file === 'editor-old.html' ? contents.replace('{{APP_VERSION}}', appVersion) : contents, type);
+            } else if (req.method === 'GET' && path && pages.has(path)) {
+                const [file, type] = pages.get(path)!;
+                let contents = readFileSync(new URL(`../web/${file}`, import.meta.url), 'utf8');
+                if (file === 'editor.html' || file === 'editor-old.html') contents = contents.replace('{{APP_VERSION}}', appVersion);
+                if (file === 'editor.html' && options.piImage) contents = contents.replace(PI_LINK, PI_LINK_WITH_PI);
+                respond(res, 200, contents, type);
             } else {
                 respond(res, 404, 'Not found');
             }
