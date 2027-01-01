@@ -1,8 +1,178 @@
-# Advanced Kubernetes tools
+# Advanced Kubernetes installation, upgrades and tools
 
-Run these commands from this directory. The examples below use the current
-MicroK8s installation's namespace `tasmotamatter-test` and Helm release
-`tasmotamatter`. Replace them if your installation differs.
+The [Helm chart reference](../../charts/tasmotamatter/README.md) covers general Kubernetes prerequisites, storage and networking. The scripts remain in `advanced/kubernetes`.
+
+## MicroK8s installation and upgrade
+
+These commands run on a Linux MicroK8s node from a checkout containing the chart.
+They use `tasmotamatter` as both the example Helm release name and namespace;
+substitute the actual names for your installation. You need:
+
+- MicroK8s with the `helm3` and `hostpath-storage` add-ons, an MQTT broker, and
+  an image built from a version that includes this chart and maintenance feature.
+  Earlier published images do not contain maintenance. Use an explicit available
+  image tag for the node's architecture.
+- LAN access to the controller, working IPv6 and mDNS, and free UDP ports 5353
+  and 5540. The chart uses host networking and runs one bridge. Never run two
+  bridges with the same Matter identity.
+- A trusted HTTPS reverse proxy for the web interface. The application serves
+  HTTP; maintenance requires HTTPS and secure cookies. Limit backend access to
+  the node. In a multi-node cluster, pin the bridge and proxy to the same node.
+
+Obtain the chart from the repository tag matching the release image. Replace
+`YOUR_RELEASE_TAG` with an **actually published, compatible** tag, and use an
+unused directory:
+
+```bash
+git clone --branch YOUR_RELEASE_TAG --single-branch \
+  https://github.com/holgerimbery/TasmotaMatter.git \
+  ~/tasmotamatter-release &&
+cd ~/tasmotamatter-release
+```
+
+For example, `v0.4.0` can be used only if that release is published and
+compatible. A release tag identifies an exact commit, normally on `main` after
+the feature is merged; checking out the tag does not track the moving `main`
+branch. This separate checkout does not change an existing checkout or the
+running bridge. If the destination already exists, choose another unused path.
+Run the chart commands below from this checkout's repository root.
+
+1. Check MicroK8s and enable the required add-ons if needed:
+
+   ```bash
+   sudo microk8s status --wait-ready
+   sudo microk8s enable helm3 hostpath-storage
+   sudo microk8s kubectl get storageclass
+   sudo microk8s kubectl create namespace tasmotamatter
+   ```
+
+   If the namespace already exists, do not create it again. The MicroK8s
+   hostpath provisioner stores data on the selected node, not across nodes;
+   adding a node does not provide automatic data replication or failover.
+
+2. Create the web credentials Secret without placing the password in the shell
+   history or command arguments. Run these commands in the same shell:
+
+   ```bash
+   (
+   set -e
+   umask 077
+   secret_dir=$(mktemp -d)
+   trap 'rm -f -- "$secret_dir/WEB_USERNAME" "$secret_dir/WEB_PASSWORD"; rmdir -- "$secret_dir"' EXIT
+   read -r -p 'Web username: ' web_user
+   read -r -s -p 'Web password: ' web_password; printf '\n'
+   [ -n "$web_user" ] && [ -n "$web_password" ] || { echo 'Both credentials are required.' >&2; exit 1; }
+   printf '%s' "$web_user" > "$secret_dir/WEB_USERNAME"
+   printf '%s' "$web_password" > "$secret_dir/WEB_PASSWORD"
+   unset web_user web_password
+   sudo microk8s kubectl -n tasmotamatter create secret generic tasmotamatter-credentials \
+     --from-file=WEB_USERNAME="$secret_dir/WEB_USERNAME" \
+     --from-file=WEB_PASSWORD="$secret_dir/WEB_PASSWORD"
+   )
+   ```
+
+   Choose non-empty credentials. Restrict access to Kubernetes Secrets. If the
+   broker requires authentication, also provision `MQTT_USERNAME` and
+   `MQTT_PASSWORD` as keys in this Secret using your secure secret-management
+   method.
+
+3. Create a private `microk8s-values.yaml` outside the repository. Replace the
+   image, tag, broker address, and node name with your own:
+
+   ```yaml
+   image:
+     repository: holgerimbery/tasmotamatter
+     tag: YOUR_COMPATIBLE_IMAGE_TAG
+   credentials:
+     existingSecret: tasmotamatter-credentials
+   mqtt:
+     brokerUrl: mqtt://YOUR_BROKER:1883
+   web:
+     host: 127.0.0.1
+     secureCookie: true
+   nodeSelector:
+     kubernetes.io/hostname: YOUR_MICROK8S_NODE_NAME
+   ```
+
+   Find the node name with `sudo microk8s kubectl get nodes`. The image must be
+   accessible to that node. The chart creates separate Matter and configuration
+   PVCs; both must be writable by UID/GID 1000. See the chart guide for existing
+   claims and storage options.
+
+4. Configure an HTTPS proxy **on that same node**, listening on a LAN-reachable
+   address and forwarding to `127.0.0.1:8080`. For example, a separately
+   installed [Caddy](https://caddyserver.com/docs/install) instance can use:
+
+   ```caddyfile
+   https://YOUR_NODE_IP_OR_DNS_NAME:8443 {
+     tls internal
+     reverse_proxy 127.0.0.1:8080
+   }
+   ```
+
+   Replace the host, configure and start Caddy using its installation
+   instructions, and trust its public local CA certificate on each client
+   accessing the site. See [Caddy local HTTPS](https://caddyserver.com/docs/automatic-https#local-https).
+   Do not share the CA private key. Restrict proxy access to trusted clients.
+   The proxy and its certificates have their own lifecycle and backup needs.
+
+5. From the repository root, install the chart using the values file:
+
+   ```bash
+   sudo microk8s helm3 upgrade --install tasmotamatter ./charts/tasmotamatter \
+     --namespace tasmotamatter --values /path/to/microk8s-values.yaml \
+     --wait --timeout 5m
+   sudo microk8s kubectl -n tasmotamatter get pods,pvc -o wide
+   ```
+
+   Open `https://YOUR_NODE_IP_OR_DNS_NAME:8443`, sign in, and verify MQTT and
+   the controller. On a new installation, commission the bridge if needed; for
+   migration, follow the [migration procedure](../README.md#migrate-between-installation-methods) instead of commissioning it.
+   Readiness only verifies the web listener, not Matter or MQTT.
+
+For an **upgrade**, first make and independently retain the
+[maintenance backup](../README.md#back-up-through-the-web-page), record the
+current image and check the release history. Replace the example release name
+and namespace with your actual values:
+
+```bash
+sudo microk8s helm3 history tasmotamatter -n tasmotamatter
+```
+
+Confirm the output identifies the intended existing release; if not, stop.
+Check the new image, chart and stored data for compatibility, then update the
+image tag and any required settings in your values file. Review the existing
+and new chart values: `--reuse-values` retains previous values, so newly required
+chart settings may need to be supplied explicitly. From the repository root
+of the matching chart checkout, upgrade the existing release:
+
+```bash
+sudo microk8s helm3 upgrade tasmotamatter ./charts/tasmotamatter \
+  --namespace tasmotamatter --reuse-values \
+  --values /path/to/microk8s-values.yaml --wait --timeout 5m
+```
+
+This deliberately omits `--install`: if the release does not exist in the
+specified namespace, Helm fails instead of creating it. A wrong name could
+still target a different existing release, so verify both. Check the Pod, MQTT,
+Matter controller and devices afterward. Normal upgrades retain the PVCs, but
+**Helm rollback does not restore their data**. Do not delete the PVCs
+when troubleshooting. If restoring an older version and its matching backup,
+first stop the bridge in maintenance, roll back to an image that honors the
+persistent maintenance marker, then restore before starting it. If that image
+does not support maintenance, use a separately verified offline recovery
+procedure instead. Keep the old image available.
+
+## Kubernetes migration
+
+Use the [shared backup, restore and migration procedure](../README.md#migrate-between-installation-methods).
+Configure the target chart, PVCs, credentials and HTTPS separately, and do not
+commission a new identity before restoring. Keep the source stopped until
+migration is verified.
+
+## MicroK8s image-management scripts
+
+Run the script commands below from `advanced/kubernetes`, not the repository root used for the chart commands above.
 
 Namespace names are chosen by the operator: `tasmotamatter` can be used for
 production and `tasmotamatter-test` for testing, but Kubernetes does not assign
@@ -23,7 +193,7 @@ cd ~/tasmotamatter-release/advanced/kubernetes
 ```
 
 If the directory already exists, choose another unused path. If you already
-cloned the release using the root README, only the `cd` is needed. A tag selects
+cloned the release above, only the `cd` is needed. A tag selects
 the exact release commit rather than tracking `main`. For a test image, use the
 chart checkout compatible with that image instead.
 
@@ -236,7 +406,7 @@ guarantee an image remains available.
 The script asks for the HTTPS origin, optional CA certificate path, web username
 and password, archive passphrase and independent backup directory. Confirm the
 URL is this release's endpoint. The password/passphrase are hidden during
-entry and aren't saved; the backup passphrase must be entered twice. For this MicroK8s proxy, the origin is typically
+entry and are not saved; the backup passphrase must be entered twice. For this MicroK8s proxy, the origin is typically
 `https://192.168.1.50:8443`; use the public Caddy CA file previously exported
 from the proxy PVC. Blank CA path uses the system trust store. The local backup,
 external copy and accompanying metadata use mode 0600. Record both printed

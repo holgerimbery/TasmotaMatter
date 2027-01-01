@@ -42,7 +42,7 @@ broker, Tasmota devices and a Matter controller on the same network. Linux host
 networking, IPv6 and mDNS are required for Matter discovery.
 
 Create a working directory and `.env` file as described in the
-[Docker quickstart](https://github.com/holgerimbery/TasmotaMatter#quickstart-with-docker-hub).
+[Docker quickstart](https://github.com/holgerimbery/TasmotaMatter#docker-with-docker-hub).
 From that directory, run:
 
 ```bash
@@ -93,7 +93,7 @@ docker compose -f compose.yaml -f compose.https.yaml --profile https up -d --bui
 This builds source and can recreate the bridge; it is **not** a published-image
 update command. Verify storage, stop the old bridge and back up first when
 changing an existing deployment. For a published-image bridge, follow the
-[published-image HTTPS/update procedure](https://github.com/holgerimbery/TasmotaMatter#updating-a-published-docker-image)
+[published-image HTTPS/update procedure](https://github.com/holgerimbery/TasmotaMatter/blob/main/advanced/docker/README.md#updating-a-published-docker-image)
 instead of starting a second bridge. The override binds HTTP to `127.0.0.1`
 and enables secure cookies. Restrict HTTPS access to trusted LAN clients.
 
@@ -126,7 +126,7 @@ channel. **Never export or share the CA private key.**
 Restart the browser and open `https://YOUR_CONFIGURED_HOST:8443` (or the
 configured port), matching `CADDY_HTTPS_HOST` exactly. It must load without a
 certificate warning. Do not bypass warnings for maintenance. See the
-[full certificate-trust guide](https://github.com/holgerimbery/TasmotaMatter#trust-caddys-certificate)
+[full certificate-trust guide](https://github.com/holgerimbery/TasmotaMatter/blob/main/advanced/docker/README.md#trust-caddys-certificate)
 for fingerprint checks and troubleshooting.
 
 Caddy's `tasmotamatter-caddy-data` volume contains the CA private key.
@@ -151,7 +151,7 @@ configuration, **not** `.env`, credentials, broker retained messages, proxy
 certificates or Helm values. Back those up separately.
 
 Follow the complete
-[published-image update guide](https://github.com/holgerimbery/TasmotaMatter#updating-a-published-docker-image)
+[published-image update guide](https://github.com/holgerimbery/TasmotaMatter/blob/main/advanced/docker/README.md#updating-a-published-docker-image)
 or the
 [source-build update/recovery guide](https://github.com/holgerimbery/TasmotaMatter/blob/main/advanced/docker/README.md).
 Retain the previous image and independently verified data backups.

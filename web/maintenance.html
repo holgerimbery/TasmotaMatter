@@ -3,14 +3,25 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Backup and restore - TasmotaMatter</title>
+  <title>Backup and restore · TasmotaMatter</title>
   <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
   <script src="/maintenance.js" defer></script>
 </head>
 <body>
   <div class="shell">
-    <header><h1>Backup and restore</h1><p><a href="/editor">Device administration</a></p></header>
+    <header>
+      <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span><span></span></span><span>Tasmota<span class="accent">Matter</span></span></a>
+      <div class="header-actions">
+        <button id="theme" class="theme" type="button" aria-label="Toggle light and dark mode">◐ <span>Theme</span></button>
+        <button id="logout" class="secondary" type="button">Sign out</button>
+      </div>
+    </header>
     <main>
+      <a class="back" href="/editor">← Device management</a>
+      <div class="eyebrow">BRIDGE MAINTENANCE</div>
+      <h1>Backup and <span class="accent">restore.</span></h1>
+      <p class="lead">Manage your bridge and protect its Matter identity and device settings.</p>
       <section class="panel">
         <h2>Maintenance</h2>
         <p>Stop the bridge before backing up or restoring. Matter and MQTT will be offline; this website remains available. Maintenance survives application restarts.</p>

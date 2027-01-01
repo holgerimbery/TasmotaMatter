@@ -3,4 +3,4 @@ name: tasmotamatter
 description: Tasmota MQTT to Matter bridge with persistent state
 type: application
 version: 0.1.0
-appVersion: "0.3.0"
+appVersion: "0.5.0"

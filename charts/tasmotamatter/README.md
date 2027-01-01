@@ -106,5 +106,6 @@ Currently both modes end with 2 because Matter commissioning requires manual
 testing with a real controller.
 
 Use the web maintenance page for encrypted backup and restore, as described in
-the main README. Readiness/liveness check the website, not bridge connectivity,
-so maintenance mode is not restarted by Kubernetes.
+the [backup and migration guide](../../advanced/README.md). Readiness/liveness
+check the website, not bridge connectivity, so maintenance mode is not restarted
+by Kubernetes.
