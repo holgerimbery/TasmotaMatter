@@ -72,21 +72,23 @@ if (pairing) {
     }).catch(error => { pairing.textContent = error.message; });
 }
 
+document.querySelector('#logout')?.addEventListener('click', async () => {
+    try {
+        const response = await fetch('/api/logout', { method: 'POST' });
+        if (!response.ok && response.status !== 401) throw new Error(await response.text());
+        location.replace('/');
+    } catch (error) {
+        const message = document.querySelector('#editor-message') ?? document.querySelector('#message');
+        message.textContent = `Sign out failed: ${error.message}`;
+    }
+});
+
 const editor = document.querySelector('textarea[data-device-editor]');
 if (editor) {
     const save = document.querySelector('#save');
     const reload = document.querySelector('#reload');
     const message = document.querySelector('#editor-message');
     let version = '';
-    document.querySelector('#logout')?.addEventListener('click', async () => {
-        try {
-            const response = await fetch('/api/logout', { method: 'POST' });
-            if (!response.ok && response.status !== 401) throw new Error(await response.text());
-            location.replace('/');
-        } catch (error) {
-            message.textContent = `Sign out failed: ${error.message}`;
-        }
-    });
     document.addEventListener('preview-config-saved', () => {
         message.textContent = 'Configuration changed in device management. Reload before saving; unsaved edits were retained.';
     });
