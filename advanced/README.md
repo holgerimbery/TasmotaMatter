@@ -74,4 +74,3 @@ flowchart LR
    should be preserved, but rediscovery depends on IPv6 and mDNS. Once verified,
    handle the target's rollback copy as described above. Keep the source stopped
    until you deliberately retire it or perform a carefully planned recovery.
-
