@@ -136,17 +136,21 @@ workflow: when a release is published,
 builds the image on a GitHub-hosted QEMU aarch64 runner and attaches
 `tasmotamatter-raspberry-experimental-<tag>.img.xz` to the release. The
 existing Docker image publishing is untouched. These build decisions are
-settled (QEMU route, unprovisioned images, release-tag pinning), but the
-workflow itself carries these known limitations:
+settled (QEMU route, unprovisioned images, release-tag pinning). The build
+itself lives in [`ci/build-image.sh`](ci/build-image.sh): it boots the pinned
+Raspberry Pi OS Lite arm64 image in QEMU, simulates the Imager user
+provisioning, lets the real first-boot service run on the emulated device,
+verifies the stack (containers, HTTPS, `/ca`, credentials CLI), then strips
+all provisioning state so the shipped image is unprovisioned.
 
-- The QEMU boot/provisioning invocation still needs one validation iteration
-  against the current Raspberry Pi OS arm64 image layout; the affected steps
-  are marked `[TODO]` in the workflow. Until then the job can fail on a
-  release, and the asset may be missing.
+Known limitations:
+
+- The workflow is experimental: emulation of a full OS build is slow (the
+  job allows up to six hours) and the first runs may still expose base-image
+  layout quirks; a failed run simply means no asset on that release.
 - The `experimental` asset-name prefix flags the image as pre-1.0; expect
   breaking provisioning changes between versions.
-- Building a full OS image under emulation is slow; the job allows up to
-  six hours.
+- The base OS image URL is pinned in the workflow; bump it deliberately.
 
 An official Raspberry Pi Imager listing remains a possible later step.
 
@@ -243,6 +247,7 @@ helper, its whitelist and the socket permissions are documented in
 | `compose.raspberry.yaml` | Complete Docker stack installed at `/opt/tasmotamatter` |
 | `Caddyfile.raspberry` | HTTPS proxy plus the `/ca` certificate download |
 | `env.example` | Documentation of the generated `/opt/tasmotamatter/.env` |
+| `ci/build-image.sh` | QEMU-based CI builder used by the release workflow |
 
 The release image build lives in the repository workflow
 [`.github/workflows/raspberry-image.yml`](../../.github/workflows/raspberry-image.yml)

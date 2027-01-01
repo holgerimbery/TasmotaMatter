@@ -15,7 +15,7 @@ on:
   workflow_dispatch:
     inputs:
       ref:
-        description: Release tag to bake into the image (e.g. v0.5.0)
+        description: Release tag or branch used for the artifact name
         required: true
 
 permissions:
@@ -23,9 +23,9 @@ permissions:
 
 env:
   REF: ${{ github.event.release.tag_name || inputs.ref }}
-  # [TODO] Pin the exact Raspberry Pi OS Lite arm64 base image URL here when
-  # the workflow is validated; keep the pin in sync with the recipe comments.
-  OS_IMAGE_URL: https://downloads.raspberrypi.com/raspios_lite_arm64/images/
+  # Pinned Raspberry Pi OS Lite arm64 base image (Debian trixie); bump the
+  # pin deliberately and keep the recipe comments in sync.
+  OS_IMAGE_URL: https://downloads.raspberrypi.com/raspios_lite_arm64/images/raspios_lite_arm64-2026-12-24/2026-12-24-raspios-trixie-arm64-lite.img.xz
 
 jobs:
   build-image:
@@ -39,46 +39,29 @@ jobs:
       - name: Install QEMU aarch64 tooling
         run: |
           sudo apt-get update
-          sudo apt-get install -y qemu-system-aarch64 qemu-utils xz-utils wget
+          sudo apt-get install -y qemu-system-aarch64 qemu-utils xz-utils
 
-      - name: Download Raspberry Pi OS Lite 64-bit base image
-        run: |
-          wget "$OS_IMAGE_URL/<pinned-file>.img.xz" -O base.img.xz
-          xz -d base.img.xz
+      - name: Build the appliance image in QEMU
+        env:
+          OS_IMAGE_URL: ${{ env.OS_IMAGE_URL }}
+          OUT_DIR: ${{ github.workspace }}/out
+          REF: ${{ env.REF }}
+        run: bash advanced/raspberry/ci/build-image.sh
 
-      - name: Run appliance provisioning inside QEMU
-        run: |
-          # Boot the arm64 image headless with qemu-system-aarch64 (serial
-          # console, -machine virt with the image's own kernel/DTB) and run
-          # the same steps the PiBakery recipe performs on the device:
-          #   apt-get install -y git docker.io docker-compose-v2
-          #   mkdir -p /usr/local/lib/tasmotamatter
-          #   cp -r advanced/raspberry /usr/local/lib/tasmotamatter/raspberry
-          #   install -m 0644 .../tasmotamatter-firstboot.service /etc/systemd/system/
-          #   systemctl daemon-reload && systemctl enable tasmotamatter-firstboot
-          # The oneshot runs on first boot inside the VM; wait for it and its
-          # self-disable, then remove all provisioning state so the shipped
-          # image stays unprovisioned:
-          #   rm -rf /opt/tasmotamatter /opt/tasmotamatter-src /srv/tasmotamatter
-          #   rm -rf /usr/local/lib/tasmotamatter/raspberry
-          #   truncate -s 0 /etc/machine-id; rm -f /var/lib/docker -r (images re-pull on device)
-          # [TODO] Finalize the exact qemu-system-aarch64 invocation (kernel,
-          # DTB, console, root= device) against the pinned base image; this
-          # step is the part that needs one validation iteration.
-          echo "qemu-system-aarch64 provisioning run (to be finalized)"
-
-      - name: Produce and compress the image
-        run: |
-          # [TODO] Point at the QEMU disk output from the provisioning step.
-          qemu-img convert -O raw build/disk.img "tasmotamatter-raspberry-experimental-${REF}.img"
-          xz -9 "tasmotamatter-raspberry-experimental-${REF}.img"
+      - name: Keep the validation artifact (workflow_dispatch runs)
+        if: github.event_name != 'release'
+        uses: actions/upload-artifact@v4
+        with:
+          name: tasmotamatter-raspberry-experimental
+          path: out/*.img.xz
+          if-no-files-found: error
 
       - name: Attach the image to the release
         if: github.event_name == 'release'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release upload "$REF" "tasmotamatter-raspberry-experimental-${REF}.img.xz" --clobber
+          gh release upload "$REF" "out/tasmotamatter-raspberry-experimental-$REF.img.xz" --clobber
 
 # Documented alternative (not chosen): build on a real Raspberry Pi with a
 # self-hosted ARM runner — most faithful to the device path, but requires
