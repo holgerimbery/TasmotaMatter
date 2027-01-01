@@ -9,8 +9,6 @@
 
 TasmotaMatter is a Node.js bridge that connects MQTT-enabled Tasmota devices to the Matter ecosystem. It makes supported devices available to Apple Home, Google Home, Alexa, and other Matter-compatible controllers, while keeping communication on your local network.
 
-The project was inspired by [benfollis/tasmota_to_matter](https://github.com/benfollis/tasmota_to_matter), but has since been extended with device-level configuration, improved MQTT discovery and state handling, Matter bridge refinements, tests, and a Docker deployment option with persistent storage. These additions are described below.
-
 TasmotaMatter works with [Tasmota](https://tasmota.github.io/docs/), created by
 [Theo Arends](https://github.com/arendst) and contributors.
 
@@ -21,9 +19,7 @@ overview, or jump to [Docker setup](#docker-linux), [MicroK8s setup](#microk8s-i
 
 ## License
 
-This program is licensed under [GPL-3.0-only](LICENSE). The original
-[tasmota_to_matter](https://github.com/benfollis/tasmota_to_matter) project declares
-the ISC license in its package metadata.
+This program is licensed under [GPL-3.0-only](LICENSE).
 
 ## Features
 
@@ -32,14 +28,23 @@ the ISC license in its package metadata.
 - **Local operation:** Uses MQTT for communication with Tasmota devices and does not depend on a cloud service for bridge operation.
 - **Reliable state synchronization:** Keeps the first Tasmota power channel in sync using MQTT status and telemetry, including support for custom topic prefixes and reconnects.
 - **Matter bridge metadata:** Advertises bridged-device names and identifiers through the appropriate Matter clusters and uses an aggregator topology.
-- **Deployment:** Supports direct Node.js, Linux Docker Compose, and an optional Kubernetes Helm chart with persistent storage.
-- **Backup and restore:** The authenticated maintenance page can stop the bridge and transfer encrypted backups between deployments.
-- **Command-forwarding tests:** Includes tests covering the forwarding of Matter commands to Tasmota.
-- **Web interface:** Displays bridge status and offers authenticated device configuration editing.
+- **Deployment:** Supports direct Node.js, published Linux AMD64/ARM64 Docker images, source-built Docker Compose, and an optional Kubernetes Helm chart with persistent storage.
+- **HTTPS:** Optional Caddy Compose profile provides local TLS, a loopback-only HTTP backend and secure session cookies.
+- **Backup and restore:** Authenticated maintenance can stop/start Matter and MQTT, create encrypted archives, review and restore matching-version archives, and retain or undo a pre-restore rollback copy. Maintenance survives application restarts.
+- **Safe update guidance:** Separate published-image and source-build procedures, plus MicroK8s preflight, image-switch and guarded backup/recovery tools in [`advanced/kubernetes`](advanced/kubernetes/README.md).
+- **Web interface:** Public overview, authenticated pairing QR/manual codes, private-subnet discovery, first-relay controls, Tasmota name changes, and device configuration with preview and conflict detection. The maintenance button sits alongside **Advanced**.
+- **Tests:** Covers command forwarding, discovery, device administration, maintenance, archive validation and deployment configuration.
+
+**Source versus published images:** This README describes the current source.
+The `v0.3.0` release predates the maintenance/Helm/Compose HTTPS additions.
+An unchanged application version number does not establish feature or archive
+compatibility. Check the image's source revision and successful publishing run;
+do not assume `latest` contains every feature on `main`. Build the current source
+when no suitable published image exists.
 
 ## Prerequisites
 
-- **Node.js:** Version 18 or later; version 20 is recommended for direct installation.
+- **Node.js:** The package declares version 18 or later; use a supported LTS release, preferably Node.js 22 as used by the container and tests.
 - **MQTT broker:** An accessible MQTT broker, such as Mosquitto.
 - **Tasmota devices:** Devices running Tasmota 9.2 or later, configured to connect to the MQTT broker.
 - **Matter controller:** A compatible controller or ecosystem for commissioning and managing the accessories.
@@ -273,12 +278,31 @@ The host must allow UDP 5353 (mDNS) and UDP 5540 (Matter). Check the firewall an
 
 ### Optional HTTPS for Docker Compose
 
-The optional Caddy proxy enables the maintenance page's encrypted web backup
-and restore. It is not started by the default Compose configuration. The
+The optional Caddy proxy enables the maintenance page's stop/start, encrypted
+web backup, review, restore and rollback operations. It is not started by the default Compose configuration. The
 application version must include maintenance; older released images do not.
 The proxy serves a locally trusted certificate and listens on the host network.
 Use it only on a trusted network, restrict access to HTTPS port 8443 with your
 firewall, and use strong web credentials.
+
+#### Why Caddy?
+
+TasmotaMatter serves HTTP, not TLS. Caddy terminates HTTPS and forwards requests
+to `127.0.0.1:8080` (or your configured `WEB_PORT`). HTTPS protects login
+credentials, backup passphrases and configuration in transit; archive encryption
+protects the downloaded file but is not a substitute for HTTPS. Maintenance
+mutations require an HTTPS origin and `WEB_SECURE_COOKIE=true`.
+
+`tls internal` lets Caddy issue and renew certificates for a private LAN IP or
+DNS name without a public domain or internet-facing certificate challenge.
+Its local CA is **not trusted automatically by your browser**. You must install
+its public root certificate on each client. The supplied Caddyfile disables
+automatic trust installation, the admin API and HTTP redirects; use the explicit
+HTTPS URL. Caddy does not encrypt MQTT, change Matter networking or provide
+application authentication. Another properly configured trusted HTTPS proxy
+can be used instead; Caddy is optional.
+
+#### Set up the proxy
 
 1. From a repository checkout containing `compose.yaml`, `compose.https.yaml`
    and `Caddyfile`, edit the existing `.env` file. Set both web credentials
@@ -328,7 +352,8 @@ firewall, and use strong web credentials.
 
    Retry when Caddy is ready. Transfer the
    public certificate securely and install it as a trusted root on each browser
-   device, following that device's instructions. Trust it only on devices you
+   device, following [Trust Caddy's certificate](#trust-caddys-certificate).
+   Trust it only on devices you
    administer: this CA can issue certificates. **Never export or share the CA
    private key.** Open `https://YOUR_HOST:8443`, using the configured host and
    port, sign in, and select **Backup, restore and bridge maintenance**.
@@ -341,6 +366,46 @@ Losing it generates a new CA that clients must trust again. Do not use
 For later updates or stopping this HTTPS setup, use **both** `-f` files and
 `--profile https` as above. Running the default Compose command instead removes
 the loopback/secure-cookie override and does not provide equivalent protection.
+
+#### Trust Caddy's certificate
+
+Export `tasmotamatter-caddy-root.crt` as above, then inspect it on the Docker host:
+
+```bash
+openssl x509 -in tasmotamatter-caddy-root.crt -noout \
+  -subject -issuer -dates -fingerprint -sha256
+```
+
+Transfer **only this public certificate**, for example over authenticated SSH
+or a trusted removable drive. Compare its SHA-256 certificate fingerprint on
+the client with the host's output through a trusted channel before importing.
+Do not download an unknown CA through a certificate-warning page and blindly
+trust it. Install the root CA, not the site's short-lived leaf certificate.
+
+| Client | Install and trust |
+| --- | --- |
+| Windows | Open `certmgr.msc` for the current user. Under **Trusted Root Certification Authorities → Certificates**, choose **All Tasks → Import** and import the verified `.crt`. Use the local-computer store only if all users need it and you administer that machine. |
+| macOS | Import the `.crt` into Keychain Access, open that certificate, expand **Trust**, and set **Secure Sockets Layer (SSL)** to **Always Trust**. Confirm the change when prompted. See [Apple's trust settings](https://support.apple.com/guide/keychain-access/change-the-trust-settings-of-a-certificate-kyca11871/mac). |
+| iPhone/iPad | Open the transferred certificate and install its downloaded profile under **Settings → General → VPN & Device Management**. Then enable it under **General → About → Certificate Trust Settings → Enable full trust for root certificates**. Profile installation alone is not enough; see [Apple's instructions](https://support.apple.com/en-euro/102390). |
+| Android | In Settings, find **Encryption & credentials → Install a certificate → CA certificate** and import the verified `.crt`. Menu names and administrator restrictions vary. User-installed CAs are not trusted by every app; confirm in the browser you use. |
+| Debian/Ubuntu | With `ca-certificates` installed, run `sudo cp tasmotamatter-caddy-root.crt /usr/local/share/ca-certificates/` followed by `sudo update-ca-certificates`. Other Linux distributions use different trust-store tools. |
+| Firefox | If OS trust is not picked up, especially on Linux, use **Settings → Privacy & Security → Certificates → View Certificates → Authorities → Import**, and allow the verified CA to identify websites. |
+
+Restart the browser and open `https://YOUR_CONFIGURED_HOST:8443` (or your
+configured port). It must match `CADDY_HTTPS_HOST` exactly and load **without a
+certificate warning**. Trust is needed on the browser client, not on your Matter
+controller just for commissioning. An explicit command-line check is:
+
+```bash
+curl --cacert tasmotamatter-caddy-root.crt https://YOUR_CONFIGURED_HOST:8443/
+```
+
+Replace the host and port; do not use `curl -k` as proof of trust. If warnings
+remain, check the hostname/IP, client clock, certificate expiry, browser store
+and whether Caddy's data volume was replaced. Do not bypass warnings for
+maintenance. Protect the CA private key; remove its trust from clients when
+retiring the proxy or if that key is compromised. A new CA requires a new
+verified import.
 
 ### Updating and persistent data
 
@@ -394,6 +459,9 @@ started manually from `main`, which updates `latest`. The image is available
 only after a successful publishing run. Docker selects the appropriate
 architecture automatically when pulling it. The workflow also updates the
 Docker Hub description from `DOCKERHUB.md`.
+Editing these Markdown files alone does not update the live Docker Hub page.
+The current workflow couples description updates to image publication; a
+description-only publishing workflow is not provided.
 
 ## Kubernetes (Helm)
 
@@ -576,6 +644,10 @@ networks. Earlier releases without maintenance cannot use this procedure.
 2. Enter a 12-128 character passphrase and select **Download backup**. Save the
    `.tmbackup` file in a secure location independent of the host or cluster.
    Keep the passphrase separately and securely; it cannot be recovered.
+   Select that downloaded file, re-enter the passphrase and choose **Review
+   archive** to authenticate it and check its metadata before updating.
+   This is not a full recovery test; periodically test restoration on an
+   isolated, stopped installation without running a duplicate Matter identity.
 3. If continuing on this instance, select **Start bridge** and verify its
    controller and devices. For migration, keep the source stopped instead.
 
@@ -631,8 +703,16 @@ If you prefer to run the bridge without Docker:
 2. **Install Node.js:** Use your operating system's package manager or the official installer to install Node.js 18 or later. A version manager such as NVM is not required.
 3. **Install dependencies** from the repository directory:
     ```bash
-    npm install
+    npm ci
     ```
+4. For a compiled production startup, build and run from that same directory:
+   ```bash
+   npm run build
+   npm run serve
+   ```
+   Keep `.env`, device configuration and Matter storage when updating. The
+   application does not install an operating-system service or HTTPS proxy;
+   configure process supervision and trusted HTTPS separately.
 
 ## Configuration
 
@@ -731,6 +811,8 @@ or off, including on devices excluded from Matter. It is disabled while state
 or availability is unknown; a sent command is not proof of device execution.
 Matter exposure does not prove that a controller has synchronized the accessory.
 The **Advanced** button opens the protected JSON editor on the device management page.
+The adjacent **Backup, restore and bridge maintenance** button opens
+`/maintenance`; its operations require trusted HTTPS and secure cookies.
 Back up `config/devices.json` and Matter
 storage before making changes.
 
@@ -813,8 +895,35 @@ The changes and additions include:
 - **Bridge topology and state handling:** Added bridged-device labels and an aggregator, with first-channel power-state synchronization that handles custom Tasmota MQTT topic prefixes and reconnections.
 - **Explicit handling of unsupported behavior:** Rejected unsupported Identify effects rather than allowing them to produce startup warnings.
 - **Production-oriented container deployment:** Added a non-root Docker image, Linux Compose configuration, persistent Matter storage, and deployment and update guidance.
+- **Device administration:** Added authenticated subnet discovery, name verification, relay control, pairing details and a conflict-protected advanced editor.
+- **Maintenance and migration:** Added encrypted backup/review/restore, persistent stopped mode and explicit rollback-copy handling.
+- **Additional deployment options:** Added local Caddy HTTPS and a persistent-storage Helm chart, with guarded MicroK8s update/recovery tools.
 
-These are functional changes to the bridge, not simply packaging or documentation changes to the original project.
+## Current limitations and remaining gaps
+
+- **Devices:** Only the first relay/power channel is exposed. Additional relays,
+  energy measurements and unsupported device classes are not implemented.
+  HTTP subnet discovery/renaming does not support password-protected Tasmota APIs.
+- **Compatibility:** The bridge uses a Matter test vendor ID, not a certification
+  claim. Controller behavior and endpoint rediscovery need real-device checks.
+  Archive review/restore requires matching application and Matter versions;
+  automatic cross-version migration is not implemented. Preserve the exact source
+  revision/image as well as version numbers.
+- **Recovery coverage:** The encrypted archive is not a complete host backup.
+  Automated scheduled backups and a complete scripted offline recovery procedure
+  for older/non-responsive installations are not provided. Keep independent
+  configuration, image and proxy backups and test a recovery plan.
+- **Availability:** There is no active-active or automatic failover deployment.
+  MicroK8s hostpath data is node-local; a PVC is not a backup. Web health checks
+  alone do not prove MQTT, Matter or controller connectivity.
+- **Operations:** The Caddy profile uses the mutable `caddy:2` tag. Sites needing
+  reproducible proxy rollback should record/pin a tested digest separately.
+  Root-CA trust and retirement are client-side administration tasks.
+  The current publishing workflow cannot update the Docker Hub description
+  independently of publishing an image.
+
+These are limitations and follow-up work, not features supplied by the current
+deployment guides.
 
 ## Troubleshooting
 
@@ -824,3 +933,19 @@ These are functional changes to the bridge, not simply packaging or documentatio
   - Verify that the devices and bridge are using the same MQTT broker.
 - **MQTT connection refused:** Check `MQTT_BROKER_URL` in `.env`, along with broker availability and credentials if authentication is enabled.
 - **Matter pairing fails in Docker:** Verify Linux host networking, IPv6, UDP 5353/5540, host firewall rules, and connectivity between the controller and the bridge on the local network.
+- **HTTPS certificate warning:** Use the configured host/IP, verify the CA
+  fingerprint and import it into the client's trust store; check the clock and
+  whether Caddy's CA changed. Do not bypass the warning.
+- **Maintenance requires HTTPS:** Use the HTTPS URL and secure-cookie setting,
+  not the direct HTTP backend. Confirm the image actually includes maintenance.
+- **Another restore is refused:** Stop the bridge and deliberately roll back or
+  discard its existing pre-restore copy after securing independent backups.
+  Do not delete rollback files manually to bypass the safeguard.
+
+## Sidenote: project inspiration
+
+The initial idea was inspired by
+[benfollis/tasmota_to_matter](https://github.com/benfollis/tasmota_to_matter),
+which declares the ISC license in its package metadata. TasmotaMatter's
+configuration, administration, maintenance and deployment additions are described
+above; this project is licensed under [GPL-3.0-only](LICENSE).
