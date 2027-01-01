@@ -13,7 +13,8 @@ TasmotaMatter works with [Tasmota](https://tasmota.github.io/docs/), created by
 [Theo Arends](https://github.com/arendst) and contributors.
 
 Visit the [TasmotaMatter website](https://holgerimbery.github.io/TasmotaMatter/) for an
-overview, or jump to [Docker setup](#docker-linux), [MicroK8s setup](#microk8s-installation-and-upgrade),
+overview, or jump to [Docker with Docker Hub](#docker-with-docker-hub),
+[Node.js installation](#nodejs-installation), [advanced installations](#advanced-installations),
 [backup and migration](#backup-restore-and-migration), [configuration](#configuration),
 [the web interface](#web-interface), or [device configuration](#device-configuration).
 
@@ -49,15 +50,14 @@ when no suitable published image exists.
 - **Tasmota devices:** Devices running Tasmota 9.2 or later, configured to connect to the MQTT broker.
 - **Matter controller:** A compatible controller or ecosystem for commissioning and managing the accessories.
 
-## Docker (Linux)
+## Docker with Docker Hub
 
-Docker is the recommended deployment option for a dedicated Linux host. Docker Engine is required; the Compose setup also requires Docker Compose.
+Docker with the published Docker Hub image is the recommended deployment option
+for a dedicated Linux host. Docker Engine is required.
 
 Matter relies on mDNS discovery and IPv6 connectivity. For this reason, the container uses **host networking** rather than conventional port mappings, which do not provide equivalent multicast discovery. Run the bridge on a Linux host connected to the same network as your Matter controller.
 
 Docker Desktop on Windows or macOS does not offer equivalent LAN multicast behavior through host networking. On those systems, use a Linux host for Docker deployment or run the Node.js application directly.
-
-### Quickstart with Docker Hub
 
 The published image supports Linux AMD64 and ARM64. Create a directory for your
 installation, then create an `.env` file in it with your MQTT broker address and
@@ -108,6 +108,15 @@ Do not run two instances using the same volume or Matter port.
 For updates, follow [Updating a published Docker image](#updating-a-published-docker-image).
 The mutable `latest` tag is also available, but an explicit release tag makes
 the version easier to identify and recover.
+
+### Docker migration
+
+The Docker migration procedure uses the web maintenance archive described in
+[Backup, restore, and migration](#backup-restore-and-migration). The archive
+preserves the Matter identity and active device configuration, but it does not
+back up `.env`, MQTT credentials, Docker volumes, proxy certificates or the
+Docker Hub image. Preserve those separately and keep only one bridge with the
+restored identity running.
 
 ### Updating a published Docker image
 
@@ -249,7 +258,13 @@ using that compatible app while stopped. Restore replaces changes made since the
 backup; resolve any retained restore rollback copy deliberately first. Only
 then start the bridge and verify it.
 
-### Build with Docker Compose
+### Advanced Docker source build
+
+For source-built Docker Compose, HTTPS with Caddy, Docker data migration and
+source-build recovery, use the [advanced Docker guide](advanced/docker/README.md).
+The following sections remain detailed reference for this installation method.
+
+#### Build with Docker Compose
 
 1. Copy the repository and create a `.env` file from the example if you do not already have one:
    ```bash
@@ -463,10 +478,22 @@ Editing these Markdown files alone does not update the live Docker Hub page.
 The current workflow couples description updates to image publication; a
 description-only publishing workflow is not provided.
 
-## Kubernetes (Helm)
+## Advanced installations
 
-The optional chart is in [`charts/tasmotamatter`](charts/tasmotamatter/README.md).
-It does not change existing Docker or standalone installations.
+Use these guides for installations that require custom source builds or
+cluster orchestration:
+
+- [Advanced Docker and Docker Compose](advanced/docker/README.md): source builds,
+  Caddy HTTPS, updates, recovery and migration.
+- [Advanced Kubernetes and MicroK8s](advanced/kubernetes/README.md): Helm
+  installation, cluster checks, guarded upgrades and migration tools.
+- [Helm chart reference](charts/tasmotamatter/README.md): chart values,
+  storage, networking and Kubernetes prerequisites.
+
+Advanced installations do not change existing Docker Hub or Node.js
+installations.
+
+### Kubernetes (Helm)
 
 ### MicroK8s installation and upgrade
 
@@ -713,6 +740,16 @@ If you prefer to run the bridge without Docker:
    Keep `.env`, device configuration and Matter storage when updating. The
    application does not install an operating-system service or HTTPS proxy;
    configure process supervision and trusted HTTPS separately.
+
+### Node.js migration
+
+Before migrating a Node.js installation, configure the target and stop the
+source. Create an encrypted maintenance archive, preserve the source's
+Matter and `config/devices.json` data offline, and restore the archive only
+through an HTTPS maintenance endpoint on a target with matching application
+and Matter library versions. Never run both bridges with the same Matter
+identity. Follow [Restore through the web page](#restore-through-the-web-page)
+and keep the source stopped until migration is verified.
 
 ## Configuration
 

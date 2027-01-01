@@ -1,8 +1,47 @@
-# Advanced Kubernetes tools
+# Advanced Kubernetes installation, upgrades and tools
 
+This guide covers Kubernetes and MicroK8s installation, upgrades and migration.
 Run these commands from this directory. The examples below use the current
 MicroK8s installation's namespace `tasmotamatter-test` and Helm release
 `tasmotamatter`. Replace them if your installation differs.
+
+The reusable [Helm chart](../../charts/tasmotamatter/README.md) is in
+`charts/tasmotamatter`. Installation scripts for Kubernetes remain in this
+`advanced/kubernetes` directory.
+
+## Installation
+
+Follow the [Helm chart guide](../../charts/tasmotamatter/README.md) before
+installing. It lists the storage, networking, security and HTTPS requirements.
+For MicroK8s, use the chart checkout that matches the image and provision the
+credentials Secret, stable values file and HTTPS proxy first:
+
+```bash
+sudo microk8s helm3 upgrade --install tasmotamatter ./charts/tasmotamatter \
+  --namespace tasmotamatter --values /path/to/microk8s-values.yaml \
+  --wait --timeout 5m
+```
+
+Do not use this command for a new target during migration. Migrate an existing
+Matter identity by restoring a maintenance archive instead of commissioning a
+new bridge.
+
+## Migration
+
+Kubernetes migration uses the same encrypted maintenance archive as the Docker
+and Node.js installations:
+
+1. Use a target chart and image with the same application and Matter library
+   versions as the source backup.
+2. Configure MQTT, the credentials Secret, PVCs, node networking and a trusted
+   HTTPS proxy separately. Do not commission the target as a new bridge.
+3. Stop the source and download a `.tmbackup` archive through maintenance.
+   Independently back up source Matter storage and device configuration.
+4. Stop the target bridge, review and restore the archive, then start only the
+   target. Never run two bridges with the same Matter identity.
+5. Verify MQTT, the controller and representative devices. Keep the source
+   stopped until migration is verified, then resolve the target's rollback copy
+   according to the maintenance procedure.
 
 Namespace names are chosen by the operator: `tasmotamatter` can be used for
 production and `tasmotamatter-test` for testing, but Kubernetes does not assign
@@ -236,7 +275,7 @@ guarantee an image remains available.
 The script asks for the HTTPS origin, optional CA certificate path, web username
 and password, archive passphrase and independent backup directory. Confirm the
 URL is this release's endpoint. The password/passphrase are hidden during
-entry and aren't saved; the backup passphrase must be entered twice. For this MicroK8s proxy, the origin is typically
+entry and are not saved; the backup passphrase must be entered twice. For this MicroK8s proxy, the origin is typically
 `https://192.168.1.50:8443`; use the public Caddy CA file previously exported
 from the proxy PVC. Blank CA path uses the system trust store. The local backup,
 external copy and accompanying metadata use mode 0600. Record both printed

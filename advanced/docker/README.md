@@ -1,4 +1,7 @@
-# Updating a source-built Docker Compose installation
+# Advanced Docker and Docker Compose
+
+This guide covers source-built Docker Compose installations, Caddy HTTPS,
+updates, recovery and migration.
 
 This guide is for the Linux Docker Compose installation built from this
 repository. It covers the optional Caddy HTTPS profile. For a published image
@@ -9,7 +12,30 @@ change stored data. Never run two bridges with the same Matter identity. Keep
 any other installation, including a Kubernetes copy, stopped until you have
 deliberately migrated back to it.
 
-## 1. Check the installation and prepare
+## Migration
+
+Docker and Node.js installations can migrate to each other or to Kubernetes
+through the maintenance archive:
+
+1. Use a target with the same application and Matter library versions.
+   Configure MQTT, credentials, network access and HTTPS separately.
+2. Stop the source bridge and create an encrypted `.tmbackup` archive through
+   the maintenance page.
+3. Independently back up the source's Docker volume and
+   `config/devices.json`, or the Node.js `DEVICES_FILE` and Matter storage.
+   The archive does not include these external credentials or configuration.
+4. Stop the target bridge, review and restore the archive, then start only the
+   target. Never run two bridges with the same Matter identity.
+5. Verify MQTT, the controller and representative devices. Keep the source
+   stopped until migration is verified, then resolve the target's rollback copy
+   according to the maintenance procedure.
+
+For Kubernetes targets, follow the
+[advanced Kubernetes migration and upgrade guide](../kubernetes/README.md).
+
+## Updating a source-built Docker Compose installation
+
+### 1. Check the installation and prepare
 
 1. On the Docker host, go to the **existing installation's** repository
    directory, not a fresh checkout. For example:
@@ -19,7 +45,7 @@ deliberately migrated back to it.
    git status --short --branch
    ```
 
-   Use your actual path. Note the branch and local changes; don't overwrite
+   Use your actual path. Note the branch and local changes; do not overwrite
    local or untracked files. `git pull --ff-only` later updates the current
    branch, not necessarily a release. For a release, first verify its tag,
    source and image/data compatibility; use the matching code and a planned
@@ -46,7 +72,7 @@ deliberately migrated back to it.
    If the current image lacks maintenance, use a separately verified **offline**
    backup and migration procedure; do not rely on the web steps below.
 
-## 2. Create and retain recovery copies
+### 2. Create and retain recovery copies
 
 1. Sign in to the **current** bridge's HTTPS maintenance page, select
    **Stop bridge**, and confirm it is stopped. Enter a passphrase, select
@@ -87,7 +113,7 @@ deliberately migrated back to it.
    not prove the image will run; test recovery separately when possible. Stop
    if any step fails. Keep the bridge in maintenance.
 
-## 3. Update and rebuild
+### 3. Update and rebuild
 
 1. Check the target change and your checkout before updating it. For a
    fast-forward update of the current branch:
@@ -97,7 +123,7 @@ deliberately migrated back to it.
    git pull --ff-only
    ```
 
-   If the pull fails, stop and resolve the conflict or divergence; don't force
+   If the pull fails, stop and resolve the conflict or divergence; do not force
    it. Check the resulting commit and review any changed Compose, Caddy,
    `.env` and configuration requirements. Do not print or share passwords.
 2. For the HTTPS profile, build and start the services from the same existing
@@ -122,7 +148,7 @@ deliberately migrated back to it.
    have verified the update. Do not use `docker compose down -v`: it can
    delete the Matter and Caddy volumes.
 
-## 4. If recovery is needed
+### 4. If recovery is needed
 
 Do not delete PVCs, Docker volumes, config directories or backups. Stop the
 current bridge cleanly using its maintenance page if available; keep every
@@ -155,8 +181,8 @@ docker run -d --name tasmotamatter \
 
 This example uses `unless-stopped`; use the recorded prior restart policy if
 different. If the update failed before a new container was created or these
-mounts/settings don't match the original, inspect the actual state and adapt
-the recovery; don't blindly run the commands. The old image now runs as a
+mounts/settings do not match the original, inspect the actual state and adapt
+the recovery; do not blindly run the commands. The old image now runs as a
 `docker run` container, not as the source-build Compose service.
 
 On the HTTPS page, confirm the old app is **still in maintenance**. If it
@@ -165,7 +191,7 @@ that compatible app **before starting Matter**. Restore replaces changes
 made since that backup and is refused while an earlier restore rollback copy
 exists; resolve that copy deliberately after keeping independent backups.
 
-If the old image doesn't support the persistent maintenance marker or the
+If the old image does not support the persistent maintenance marker or the
 maintenance API is unavailable, starting it may immediately open the current
 data: use a verified offline procedure instead. After recovery, check MQTT,
 the controller and devices before treating the bridge as operational.
