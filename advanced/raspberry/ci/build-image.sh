@@ -47,6 +47,15 @@ wget -q "${OS_IMAGE_URL}.sha256" -O "$WORK/$BASE_NAME.sha256"
 xz -dc "$WORK/$BASE_NAME" > "$DISK"
 rm -f "$WORK/$BASE_NAME" "$WORK/$BASE_NAME.sha256"
 
+echo "== Enlarge the root filesystem =="
+# The image ships a small rootfs partition; on real hardware the first-boot
+# growpart expands it into free space on the SD card, which a plain image file
+# does not have. Append 6 GiB and extend partition 2 here; the filesystem is
+# resized inside the VM after boot. (Provisioning installs Docker images,
+# which would otherwise exhaust the tiny partition.)
+truncate -s +6G "$DISK"
+sudo parted -s -f "$DISK" resizepart 2 100%
+
 echo "== Simulate Raspberry Pi Imager user provisioning (cloud-init) =="
 # Trixie images are provisioned through cloud-init NoCloud files on the boot
 # partition - the same mechanism Raspberry Pi Imager 2.0 uses. We write
@@ -166,6 +175,9 @@ for _ in $(seq 1 120); do   # up to 30 minutes
 done
 $SSH "$VM_USER@127.0.0.1" true 2>/dev/null || fail "SSH did not come up in time"
 echo "SSH is up."
+
+# Grow the filesystem into the partition extension added before boot.
+$SSH "$VM_USER@127.0.0.1" "sudo resize2fs /dev/vda2 && df -h /"
 
 echo "== Install the CI kernel's modules in the VM =="
 ls -lh "$WORK/modules.tar.gz"
