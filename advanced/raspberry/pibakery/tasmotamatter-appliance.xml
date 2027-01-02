@@ -19,7 +19,7 @@
   <block type="onfirstboot" id="onfirstboot" x="40" y="40">
     <next>
       <block type="runcommand" id="tm-install-packages">
-        <field name="1">apt-get update &amp;&amp; DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends git docker.io ca-certificates curl &amp;&amp; install -d /usr/libexec/docker/cli-plugins &amp;&amp; curl -fsSL -o /usr/libexec/docker/cli-plugins/docker-compose https://github.com/docker/compose/releases/download/v2.29.7/docker-compose-linux-aarch64 &amp;&amp; chmod 0755 /usr/libexec/docker/cli-plugins/docker-compose</field>
+        <field name="1">apt-get update &amp;&amp; DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends git docker.io ca-certificates curl &amp;&amp; (apt-get install -y --no-install-recommends docker-cli 2>/dev/null || apt-get install -y --no-install-recommends docker-ce-cli 2>/dev/null || true) &amp;&amp; install -d /usr/libexec/docker/cli-plugins &amp;&amp; curl -fsSL -o /usr/libexec/docker/cli-plugins/docker-compose https://github.com/docker/compose/releases/download/v2.29.7/docker-compose-linux-aarch64 &amp;&amp; chmod 0755 /usr/libexec/docker/cli-plugins/docker-compose</field>
         <field name="2">root</field>
         <next>
           <block type="runcommand" id="tm-fetch-repo">

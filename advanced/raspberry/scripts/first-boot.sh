@@ -20,6 +20,11 @@ echo "Installing Docker and helpers (this needs internet access)..."
 apt-get update
 DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
     docker.io ca-certificates curl
+# The daemon package does not always ship the CLI; package names differ
+# across Debian/Raspberry Pi releases, so try the known variants.
+for pkg in docker-cli docker-ce-cli; do
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "$pkg" 2>/dev/null && break || true
+done
 systemctl enable --now docker
 
 if ! command -v docker >/dev/null 2>&1; then
