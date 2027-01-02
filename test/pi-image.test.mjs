@@ -24,7 +24,9 @@ test('Pi management is completely absent without PI_IMAGE management', async () 
     try {
         const origin = `http://127.0.0.1:${server.address().port}`;
         const cookie = await signIn(origin);
-        for (const path of ['/pi', '/pi.js', '/api/admin/pi', '/api/admin/pi/ssh', '/api/admin/pi/update']) {
+        for (const path of ['/pi', '/pi.js', '/api/admin/pi', '/api/admin/pi/ssh', '/api/admin/pi/update',
+            '/api/admin/pi/health', '/api/admin/pi/apt', '/api/admin/pi/containers',
+            '/api/admin/pi/container', '/api/admin/pi/logs']) {
             assert.equal((await fetch(origin + path, { headers: { Cookie: cookie } })).status, 404, path);
         }
         const editor = await (await fetch(origin + '/editor', { headers: { Cookie: cookie } })).text();
@@ -45,6 +47,11 @@ test('Pi management routes stay gated behind authentication and HTTPS', async ()
         update: async check => { calls.push(['update', check]); return { ok: true, changed: false }; },
         setImage: async image => { calls.push(['image', image]); return { ok: true }; },
         autoUpdate: async enabled => { calls.push(['autoupdate', enabled]); return { ok: true }; },
+        health: async () => { calls.push(['health']); return { ok: true, health: { load: [0.1, 0.2, 0.3] } }; },
+        apt: async check => { calls.push(['apt', check]); return { ok: true, upgradable: check ? 2 : 0 }; },
+        containers: async () => { calls.push(['containers']); return { ok: true, containers: [{ service: 'tasmotamatter', name: 'tasmotamatter', state: 'running' }] }; },
+        containerAction: async (operation, service) => { calls.push(['container', operation, service]); return { ok: true }; },
+        logs: async service => { calls.push(['logs', service]); return { ok: true, service, lines: ['line'] }; },
     };
     const server = await startWebServer(status, { host: '127.0.0.1', port: 0, username: 'admin', password: 'secret', secureCookie: true, piImage });
     try {
@@ -87,6 +94,24 @@ test('Pi management routes stay gated behind authentication and HTTPS', async ()
         assert.deepEqual(calls.at(-1), ['image', 'registry.example.com/user/app:1.2.3']);
         assert.equal((await post('/api/admin/pi/autoupdate', { enabled: true })).status, 200);
         assert.deepEqual(calls.at(-1), ['autoupdate', true]);
+        const health = await (await post('/api/admin/pi/health', {})).json();
+        assert.deepEqual(calls.at(-1), ['health']);
+        assert.deepEqual(health.health.load, [0.1, 0.2, 0.3]);
+        assert.equal((await post('/api/admin/pi/apt', { check: true })).status, 200);
+        assert.deepEqual(calls.at(-1), ['apt', true]);
+        assert.equal((await post('/api/admin/pi/apt', {})).status, 200);
+        assert.deepEqual(calls.at(-1), ['apt', false]);
+        const containerState = await (await post('/api/admin/pi/containers', {})).json();
+        assert.deepEqual(calls.at(-1), ['containers']);
+        assert.equal(containerState.containers[0].service, 'tasmotamatter');
+        assert.equal((await post('/api/admin/pi/container', { action: 'remove', service: 'tasmotamatter' })).status, 409);
+        assert.equal((await post('/api/admin/pi/container', { action: 'restart', service: '../../etc' })).status, 409);
+        assert.equal((await post('/api/admin/pi/container', { action: 'restart', service: 'mosquitto' })).status, 200);
+        assert.deepEqual(calls.at(-1), ['container', 'restart', 'mosquitto']);
+        assert.equal((await post('/api/admin/pi/logs', { service: 'bad;service' })).status, 409);
+        const logs = await (await post('/api/admin/pi/logs', { service: 'tasmotamatter' })).json();
+        assert.deepEqual(calls.at(-1), ['logs', 'tasmotamatter']);
+        assert.deepEqual(logs.lines, ['line']);
         assert.equal((await post('/api/admin/pi/unknown', {})).status, 404);
     } finally {
         await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
@@ -136,6 +161,18 @@ test('the Pi host client speaks the helper protocol and maps management actions'
             { cmd: 'env', key: 'MQTT_BROKER_URL', value: 'mqtt://127.0.0.1' },
             { cmd: 'env', key: 'MQTT_USERNAME', value: 'admin' },
             { cmd: 'compose', action: 'up' },
+        ]);
+        await management.health();
+        await management.apt(true);
+        await management.containers();
+        await management.containerAction('restart', 'caddy');
+        await management.logs('tasmotamatter');
+        assert.deepEqual(received.slice(-5), [
+            { cmd: 'health' },
+            { cmd: 'apt', action: 'check' },
+            { cmd: 'container', action: 'list' },
+            { cmd: 'container', action: 'restart', service: 'caddy' },
+            { cmd: 'logs', service: 'tasmotamatter' },
         ]);
         await assert.rejects(host.request({ cmd: 'secret' }), /nope/);
     } finally {

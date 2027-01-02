@@ -18,6 +18,11 @@ export interface PiImageManagement {
     update(check: boolean): Promise<Record<string, unknown>>;
     setImage(image: string): Promise<Record<string, unknown>>;
     autoUpdate(enabled: boolean): Promise<Record<string, unknown>>;
+    health(): Promise<Record<string, unknown>>;
+    apt(check: boolean): Promise<Record<string, unknown>>;
+    containers(): Promise<Record<string, unknown>>;
+    containerAction(operation: string, service: string): Promise<Record<string, unknown>>;
+    logs(service: string): Promise<Record<string, unknown>>;
 }
 
 export function connectPiImageHost(socketPath = process.env.PI_IMAGE_HELPER_SOCKET || PI_IMAGE_SOCKET_DEFAULT): PiImageHost {
@@ -116,6 +121,21 @@ export function createPiImageManagement(host: PiImageHost = connectPiImageHost()
         },
         autoUpdate(enabled) {
             return host.request({ cmd: 'autoupdate', action: enabled ? 'enable' : 'disable' });
+        },
+        health() {
+            return host.request({ cmd: 'health' });
+        },
+        apt(check) {
+            return host.request({ cmd: 'apt', action: check ? 'check' : 'update' });
+        },
+        containers() {
+            return host.request({ cmd: 'container', action: 'list' });
+        },
+        containerAction(operation, service) {
+            return host.request({ cmd: 'container', action: operation, service });
+        },
+        logs(service) {
+            return host.request({ cmd: 'logs', service });
         },
     };
 }

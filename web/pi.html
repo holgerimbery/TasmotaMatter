@@ -71,8 +71,32 @@
         <label for="image-ref">Application image (optional override)</label>
         <input id="image-ref" type="text" placeholder="registry.example.com/user/tasmotamatter:tag" autocomplete="off">
         <button id="image-save" class="secondary" type="button">Use this image</button>
-        <p id="message" role="status" aria-live="polite"></p>
       </section>
+      <section class="panel">
+        <h2>System</h2>
+        <p id="health-state" role="status">Loading...</p>
+        <p id="apt-state" role="status">OS update status unknown. Use Check for OS updates.</p>
+        <button id="apt-check" class="secondary" type="button">Check for OS updates</button>
+        <button id="apt-update" type="button">Update OS now</button>
+        <p>OS updates run in the background on the host; the log is /var/log/tasmotamatter-apt.log.</p>
+      </section>
+      <section class="panel">
+        <h2>Containers</h2>
+        <p id="containers-state" role="status">Loading...</p>
+        <ul id="container-list"></ul>
+        <button id="containers-refresh" class="secondary" type="button">Refresh</button>
+      </section>
+      <section class="panel">
+        <h2>Logs</h2>
+        <p>
+          <label for="log-service">Service</label>
+          <select id="log-service"></select>
+          <label><input id="log-auto" type="checkbox"> Auto-refresh</label>
+          <button id="log-refresh" class="secondary" type="button">Refresh</button>
+        </p>
+        <pre id="log-output" aria-live="polite">Select a service and refresh.</pre>
+      </section>
+      <p id="message" role="status" aria-live="polite"></p>
     </main>
   </div>
 </body>

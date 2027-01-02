@@ -61,6 +61,87 @@
             : 'Update status unavailable.';
     }
 
+    function formatBytes(bytes) {
+        if (typeof bytes !== 'number') return '?';
+        const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
+        let value = bytes;
+        let unit = 0;
+        while (value >= 1024 && unit < units.length - 1) { value /= 1024; unit += 1; }
+        return `${value.toFixed(unit === 0 ? 0 : 1)} ${units[unit]}`;
+    }
+
+    function renderHealth(health) {
+        if (!health) { $('health-state').textContent = 'Host health unavailable.'; return; }
+        const parts = [];
+        if (Array.isArray(health.load)) parts.push(`load ${health.load.join(' / ')}`);
+        if (health.memUsedPercent !== undefined && health.memUsedPercent !== null) parts.push(`memory ${health.memUsedPercent}% used`);
+        if (health.diskUsedPercent !== undefined && health.diskUsedPercent !== null) parts.push(`disk ${health.diskUsedPercent}% used (${formatBytes(health.diskUsedBytes)} of ${formatBytes(health.diskTotalBytes)})`);
+        if (typeof health.uptimeSeconds === 'number') {
+            const days = Math.floor(health.uptimeSeconds / 86400);
+            const hours = Math.floor((health.uptimeSeconds % 86400) / 3600);
+            parts.push(`up ${days > 0 ? `${days}d ` : ''}${hours}h`);
+        }
+        $('health-state').textContent = parts.length ? parts.join(' · ') : 'Host health unavailable.';
+    }
+
+    function renderContainers(result) {
+        const list = $('container-list');
+        list.textContent = '';
+        const containers = (result && Array.isArray(result.containers)) ? result.containers : [];
+        if (!containers.length) {
+            $('containers-state').textContent = 'No containers reported.';
+        } else {
+            $('containers-state').textContent = `${containers.length} container(s) in the stack.`;
+        }
+        const select = $('log-service');
+        const selected = select.value;
+        select.textContent = '';
+        for (const container of containers) {
+            const label = container.service || container.name || 'unknown';
+            const option = document.createElement('option');
+            option.value = label;
+            option.textContent = label;
+            select.appendChild(option);
+            if (label === selected) option.selected = true;
+            const item = document.createElement('li');
+            const usage = container.usage
+                ? ` · CPU ${container.usage.cpus ?? '?'}, ${container.usage.memUsage ?? '?'}${container.usage.memPercent ? ` (${container.usage.memPercent})` : ''}`
+                : '';
+            item.textContent = `${label}: ${container.state ?? '?'} (${container.status ?? '?'})${container.name && container.name !== label ? ` as ${container.name}` : ''}${usage}`;
+            for (const operation of ['start', 'stop', 'restart']) {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'secondary';
+                button.textContent = operation[0].toUpperCase() + operation.slice(1);
+                button.addEventListener('click', () => act(button, async () => {
+                    await api('/api/admin/pi/container', { action: operation, service: label });
+                }, `${label}: ${operation} sent.`));
+                item.appendChild(document.createTextNode(' '));
+                item.appendChild(button);
+            }
+            list.appendChild(item);
+        }
+    }
+
+    async function refreshHealth() {
+        try { renderHealth((await api('/api/admin/pi/health', {})).health); } catch { /* shown on next poll */ }
+    }
+
+    async function refreshContainers() {
+        try { renderContainers(await api('/api/admin/pi/containers', {})); } catch { /* shown on next poll */ }
+    }
+
+    async function refreshLogs() {
+        const service = $('log-service').value;
+        if (!service) return;
+        try {
+            const result = await api('/api/admin/pi/logs', { service });
+            $('log-output').textContent = (result.lines || []).join('\n') || '(no log output)';
+        } catch (error) {
+            $('log-output').textContent = String(error.message || error);
+        }
+    }
+
     async function refresh() {
         if (restarting) return;
         try {
@@ -68,7 +149,10 @@
             render();
         } catch (error) {
             say(String(error.message || error), true);
+            return;
         }
+        await Promise.all([refreshHealth(), refreshContainers()]);
+        if ($('log-auto').checked) await refreshLogs();
     }
 
     async function act(button, run, done) {
@@ -147,6 +231,23 @@
         setTimeout(() => location.reload(), 10000);
     });
 
+    $('apt-check').addEventListener('click', event => act(event.target, async () => {
+        const result = await api('/api/admin/pi/apt', { check: true });
+        const count = result.upgradable || 0;
+        $('apt-state').textContent = count
+            ? `${count} OS package update(s) available.${count <= 50 && Array.isArray(result.packages) ? ` e.g. ${result.packages.slice(0, 10).join(', ')}` : ''}`
+            : 'The OS is up to date.';
+    }, undefined));
+    $('apt-update').addEventListener('click', event => act(event.target, async () => {
+        await api('/api/admin/pi/apt', {});
+        $('apt-state').textContent = 'The OS update is running in the background.';
+    }, 'The OS update runs in the background; see /var/log/tasmotamatter-apt.log on the device.'));
+    $('containers-refresh').addEventListener('click', event => act(event.target, refreshContainers, 'Container list refreshed.'));
+    $('log-refresh').addEventListener('click', event => act(event.target, refreshLogs, 'Logs refreshed.'));
+    $('log-service').addEventListener('change', refreshLogs);
+    $('log-auto').addEventListener('change', () => { if ($('log-auto').checked) refreshLogs(); });
+
     refresh();
     setInterval(refresh, 10000);
+    refreshLogs();
 })();

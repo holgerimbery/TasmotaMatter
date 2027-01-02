@@ -305,6 +305,31 @@ export async function startWebServer(status: () => BridgeStatus, options: WebOpt
                             result = await pi.autoUpdate(input.enabled);
                             break;
                         }
+                        case '/api/admin/pi/health': {
+                            result = await pi.health();
+                            break;
+                        }
+                        case '/api/admin/pi/apt': {
+                            if (input.check !== undefined && typeof input.check !== 'boolean') throw new Error('The apt check flag is invalid.');
+                            result = await pi.apt(input.check === true);
+                            break;
+                        }
+                        case '/api/admin/pi/containers': {
+                            result = await pi.containers();
+                            break;
+                        }
+                        case '/api/admin/pi/container': {
+                            const operation = input.action;
+                            if (operation !== 'start' && operation !== 'stop' && operation !== 'restart') throw new Error('Unknown container action.');
+                            if (typeof input.service !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(input.service)) throw new Error('Unknown container.');
+                            result = await pi.containerAction(operation, input.service);
+                            break;
+                        }
+                        case '/api/admin/pi/logs': {
+                            if (typeof input.service !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(input.service)) throw new Error('Unknown service.');
+                            result = await pi.logs(input.service);
+                            break;
+                        }
                         default: respond(res, 404, 'Unknown Pi management operation.'); return;
                     }
                     respond(res, 200, JSON.stringify(result), 'application/json; charset=utf-8');
