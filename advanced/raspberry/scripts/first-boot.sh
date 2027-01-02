@@ -22,15 +22,24 @@ DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
     docker.io ca-certificates curl
 systemctl enable --now docker
 
+if ! command -v docker >/dev/null 2>&1; then
+    echo "docker CLI not found after apt install. Diagnostics:" >&2
+    echo "PATH=$PATH" >&2
+    ls -l /usr/bin/docker* /usr/local/bin/docker* 2>&1 || true
+    dpkg -L docker.io 2>/dev/null | grep -E 'bin/' || true
+    exit 1
+fi
+
 # Docker Compose v2 as a CLI plugin: Raspberry Pi OS does not package it, so
 # install the static binary from the Docker release assets (version pinned).
 COMPOSE_VERSION=v2.29.7
-if ! docker compose version >/dev/null 2>&1; then
-    install -d /usr/libexec/docker/cli-plugins
+install -d /usr/libexec/docker/cli-plugins
+if [ ! -x /usr/libexec/docker/cli-plugins/docker-compose ]; then
     curl -fsSL -o /usr/libexec/docker/cli-plugins/docker-compose \
         "https://github.com/docker/compose/releases/download/${COMPOSE_VERSION}/docker-compose-linux-aarch64"
     chmod 0755 /usr/libexec/docker/cli-plugins/docker-compose
 fi
+echo "docker: $(command -v docker) $(docker --version)"
 
 install -d "$STACK/config" "$STACK/mosquitto" "$LIB" /srv/tasmotamatter/ca /run/tasmotamatter
 install -m 0644 "$SRC/compose.raspberry.yaml" "$STACK/docker-compose.yml"
