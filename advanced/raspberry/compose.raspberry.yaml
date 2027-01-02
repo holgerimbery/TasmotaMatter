@@ -26,6 +26,10 @@ services:
   mosquitto:
     image: eclipse-mosquitto:2
     container_name: tasmotamatter-mosquitto
+    # The image's default "mosquitto" user cannot read the root-owned password
+    # file or write the log/data volumes seeded by first boot. The broker is
+    # loopback-only, so running as root here does not widen the attack surface.
+    user: root
     network_mode: host
     restart: unless-stopped
     volumes:

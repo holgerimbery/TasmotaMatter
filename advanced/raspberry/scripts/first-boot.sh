@@ -94,20 +94,16 @@ fi
 
 systemctl enable --now tasmotamatter-helper.service
 
-echo "Starting the TasmotaMatter stack..."
-(cd "$STACK" && docker compose up -d)
-
-echo "Configuring broker authentication..."
-for _ in $(seq 1 30); do
-    docker inspect --format '{{.State.Running}}' tasmotamatter-mosquitto 2>/dev/null | grep -q true && break
-    sleep 2
-done
+# Seed the broker password before the first start: mosquitto runs with
+# allow_anonymous false and refuses an empty/missing password file.
+echo "Seeding broker credentials..."
 MQTT_PASSWORD_VALUE=$(grep -m1 '^MQTT_PASSWORD=' "$STACK/.env" | cut -d= -f2-)
 docker compose --project-directory "$STACK" -f "$STACK/docker-compose.yml" \
-    --env-file "$STACK/.env" exec -T mosquitto \
-    mosquitto_passwd -b /mosquitto/config/passwd admin "$MQTT_PASSWORD_VALUE"
-docker compose --project-directory "$STACK" -f "$STACK/docker-compose.yml" \
-    --env-file "$STACK/.env" restart mosquitto
+    --env-file "$STACK/.env" run --rm --entrypoint mosquitto_passwd \
+    mosquitto -b /mosquitto/config/passwd admin "$MQTT_PASSWORD_VALUE"
+
+echo "Starting the TasmotaMatter stack..."
+(cd "$STACK" && docker compose up -d)
 
 echo "Waiting for the Caddy certificate authority..."
 CA_SOURCE=/var/lib/docker/volumes/tasmotamatter-caddy-data/_data/caddy/pki/authorities/local/root.crt
